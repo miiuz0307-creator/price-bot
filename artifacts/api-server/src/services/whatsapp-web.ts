@@ -2,7 +2,7 @@ import { cp, existsSync, rename } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import makeWASocket, {
-  DisconnectReason, fetchLatestBaileysVersion, jidNormalizedUser, normalizeMessageContent,
+  DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, jidNormalizedUser, normalizeMessageContent,
   useMultiFileAuthState, type BinaryNode, type GroupMetadata, type WASocket, type WAMessage,
 } from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
@@ -161,7 +161,9 @@ class WhatsAppWebManager {
     // Keys from a previous socket may still be on their way to disk: persist them first.
     await flushAllKeyStores();
     const { state: authState, saveCreds } = await useMultiFileAuthState(authPathFor(adminId));
-    const { version } = await fetchLatestBaileysVersion();
+    // Live WhatsApp Web version first: WhatsApp rejects old versions with 405 (01/12/2026).
+    const web = await fetchLatestWaWebVersion({}).catch(() => null);
+    const { version } = web?.isLatest ? web : await fetchLatestBaileysVersion();
     const providerLogger = logger.child({ provider: "baileys", adminId });
     const ingressTiming = new WhatsAppIngressTiming();
     connection.groupMetadataCache.clear();
