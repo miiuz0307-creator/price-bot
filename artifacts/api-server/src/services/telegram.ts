@@ -78,10 +78,18 @@ class TelegramBot {
     let failures = 0;
     while (this.running) {
       try {
-        this.abort = new AbortController();
-        const timer = setTimeout(() => this.abort?.abort(), 40_000);
-        const updates = await this.call<Update[]>("getUpdates", { offset: this.offset, timeout: 25, allowed_updates: ["message"] }, this.abort.signal);
-        clearTimeout(timer);
+        // The timeout belongs to THIS request only and is always cleared. A timer left
+        // over from a failed request used to abort the next, healthy long poll 40 s
+        // later, which left another timer behind – an endless chain of failures.
+        const controller = new AbortController();
+        this.abort = controller;
+        const timer = setTimeout(() => controller.abort(), 40_000);
+        let updates: Update[];
+        try {
+          updates = await this.call<Update[]>("getUpdates", { offset: this.offset, timeout: 25, allowed_updates: ["message"] }, controller.signal);
+        } finally {
+          clearTimeout(timer);
+        }
         this.lastError = null;
         delay = 1000;
         if (failures >= 3) logger.info({ failures }, "Telegram polling recovered");
