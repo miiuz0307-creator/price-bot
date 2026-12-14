@@ -1,6 +1,7 @@
 import { publishChanges } from "./services/live";
 import { appUpdatesRouter } from "./services/app-updates";
 import { maintenanceRouter } from "./routes/maintenance";
+import { publicPriceRouter } from "./routes/public-price";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
@@ -42,6 +43,8 @@ app.use(
 // publish). Mounted before the global JSON parser: a published update is large.
 app.use("/api/app-updates", appUpdatesRouter);
 app.use("/api/maintenance", maintenanceRouter);
+// Read-only price API for outside systems (phone line); key in PRICE_API_KEY.
+app.use("/api/public", publicPriceRouter);
 
 // One-time data move from the old server: POST a JSON export with the secret
 // IMPORT_TOKEN (set in the hosting variables, removed afterwards). Mounted before
