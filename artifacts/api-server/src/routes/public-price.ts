@@ -13,6 +13,7 @@ import { logger } from "../lib/logger";
  * prices — and live surge prices — the WhatsApp bot answers. Nothing can be changed.
  *
  * GET /api/public/price?from=בני ברק&to=ירושלים   (or ?q=בני ברק ירושלים)
+ * "sections" holds the route's extra price blocks (far neighborhoods and the like).
  * Header: x-api-key: <key>   (or ?key=<key>)
  */
 export const publicPriceRouter: IRouter = Router();
@@ -67,6 +68,11 @@ publicPriceRouter.get("/price", async (req, res, next) => {
     const adminId = Number(process.env.PRICE_API_ADMIN_ID ?? 1);
     const surges = await currentSurgeOffers(adminId, product, route, abbreviations).catch(() => []);
     const matrix = product.priceMatrix ?? [];
+    const pricesOf = (values: number[]) => vehicles.map((vehicle, index) => ({
+      vehicle: vehicle.key, label: vehicle.label,
+      oneWay: values[index * 2] > 0 ? values[index * 2] : null,
+      roundTrip: values[index * 2 + 1] > 0 ? values[index * 2 + 1] : null,
+    }));
     res.json({
       ok: true, found: true, query,
       route: product.name,
@@ -80,6 +86,17 @@ publicPriceRouter.get("/price", async (req, res, next) => {
         oneWay: matrix[index * 2] > 0 ? matrix[index * 2] : null,
         roundTrip: matrix[index * 2 + 1] > 0 ? matrix[index * 2 + 1] : null,
         surge: surges.find((offer) => offer.vehicleType === vehicle.key && !offer.extraPassenger)?.price ?? null,
+      })),
+      // More price blocks of the same route, e.g. far neighborhoods ("נווה יעקב") —
+      // the same blocks the WhatsApp bot shows under the main prices.
+      sections: (product.sections ?? []).map((section) => ({
+        title: section.title,
+        subtitle: section.subtitle || null,
+        distance: section.distance || null,
+        duration: section.duration || null,
+        level: section.level || null,
+        waitTime: section.waitTime || null,
+        prices: pricesOf(section.priceMatrix ?? []),
       })),
       surges: surges.map((offer) => ({
         vehicle: offer.vehicleType, extraPassenger: offer.extraPassenger, price: offer.price,
