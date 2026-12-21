@@ -3,6 +3,7 @@ import { Router, type IRouter } from "express";
 import { db, priceBotAbbreviations, priceBotProducts } from "@workspace/db";
 import { findClosestProduct } from "../bot/search";
 import { catalogPlaceNames, currentSurgeOffers } from "../bot/engine";
+import { jerusalemRemoteNeighborhoodMatrix, jerusalemRemoteNeighborhoods } from "../bot/replies";
 import { expandCustomAbbreviations } from "../services/catalog-search";
 import { parseUnlistedRoute } from "../services/route-estimate";
 import { logger } from "../lib/logger";
@@ -81,6 +82,8 @@ publicPriceRouter.get("/price", async (req, res, next) => {
       duration: product.duration || null,
       level: product.level || null,
       waitTime: product.waitTime || null,
+      subtitle: product.subtitle || null,
+      notes: product.notes || null,
       prices: vehicles.map((vehicle, index) => ({
         vehicle: vehicle.key, label: vehicle.label,
         oneWay: matrix[index * 2] > 0 ? matrix[index * 2] : null,
@@ -89,7 +92,7 @@ publicPriceRouter.get("/price", async (req, res, next) => {
       })),
       // More price blocks of the same route, e.g. far neighborhoods ("נווה יעקב") —
       // the same blocks the WhatsApp bot shows under the main prices.
-      sections: (product.sections ?? []).map((section) => ({
+      sections: [...(product.sections ?? []).map((section) => ({
         title: section.title,
         subtitle: section.subtitle || null,
         distance: section.distance || null,
@@ -98,6 +101,18 @@ publicPriceRouter.get("/price", async (req, res, next) => {
         waitTime: section.waitTime || null,
         prices: pricesOf(section.priceMatrix ?? []),
       })),
+      // Jerusalem's far neighborhoods ("תוספת שכונות - ירושלים"), as the bot shows them.
+      ...(() => {
+        const remote = jerusalemRemoteNeighborhoodMatrix(product);
+        return remote ? [{
+          title: "תוספת שכונות - ירושלים",
+          subtitle: jerusalemRemoteNeighborhoods.join(" / "),
+          neighborhoods: jerusalemRemoteNeighborhoods,
+          distance: null, duration: null, level: null,
+          waitTime: product.waitTime || null,
+          prices: pricesOf(remote),
+        }] : [];
+      })()],
       surges: surges.map((offer) => ({
         vehicle: offer.vehicleType, extraPassenger: offer.extraPassenger, price: offer.price,
         validUntil: offer.expiresAt.toISOString(),

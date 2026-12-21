@@ -105,6 +105,18 @@ export function messageHeader(admin: typeof priceBotAdmins.$inferSelect | undefi
   return admin?.label.trim() === "יצחק" ? "🤖 המחירון הרשמי של 8000*" : "🤖 *המחירון הרשמי של 8080*";
 }
 
+/**
+ * Prices for Jerusalem's far neighborhoods (נווה יעקב, גילה…) on a direct Jerusalem
+ * route — the catalog prices plus a fixed addition; null when the route has none.
+ * Shared by the WhatsApp reply and the price API so both show the same prices.
+ */
+export function jerusalemRemoteNeighborhoodMatrix(product: Pick<typeof priceBotProducts.$inferSelect, "name" | "price" | "level" | "priceMatrix">): number[] | null {
+  const isDirectJerusalemTrip = product.name.split("⇔").length === 2 && product.name.includes("ירושלים");
+  const hasStandardPriceMatrix = product.priceMatrix.length === 8 && product.priceMatrix.every((price) => price > 0);
+  if (!isDirectJerusalemTrip || Number(product.price) > 300 || product.level === "אושר על ידי מנהל" || !hasStandardPriceMatrix) return null;
+  return product.priceMatrix.map((price, index) => price + jerusalemRemoteNeighborhoodAdditions[index]);
+}
+
 export function formatProductResponse(storedProduct: typeof priceBotProducts.$inferSelect, header: string, credit: string) {
   const product = stripProductLinks(storedProduct);
   const currency = product.currency === "ILS" ? "₪" : `${product.currency} `;
@@ -126,15 +138,8 @@ export function formatProductResponse(storedProduct: typeof priceBotProducts.$in
       `♾️ *צדדים -* ${price(sevenSeatsSides)}`,
     ];
   };
-  const isDirectJerusalemTrip = product.name.split("⇔").length === 2 && product.name.includes("ירושלים");
-  const hasStandardPriceMatrix = product.priceMatrix.length === 8 && product.priceMatrix.every((price) => price > 0);
-  const showJerusalemRemoteNeighborhoods = isDirectJerusalemTrip
-    && Number(product.price) <= 300
-    && product.level !== "אושר על ידי מנהל"
-    && hasStandardPriceMatrix;
-  const remoteNeighborhoodMatrix = product.priceMatrix.map(
-    (price, index) => price + jerusalemRemoteNeighborhoodAdditions[index],
-  );
+  const remoteNeighborhoodMatrix = jerusalemRemoteNeighborhoodMatrix(product) ?? [];
+  const showJerusalemRemoteNeighborhoods = remoteNeighborhoodMatrix.length > 0;
 
   return [
     header,
