@@ -11,7 +11,7 @@ import { WhatsAppIngressTiming } from "./whatsapp-ingress-timing";
 import { flushAllKeyStores, makeSafeCacheableSignalKeyStore } from "./whatsapp-key-cache";
 
 export type WhatsAppConnectionState = "disconnected" | "initializing" | "qr_ready" | "pairing_code_ready" | "connected" | "error";
-export type IncomingWhatsAppMessage = { adminId: number; from: string; chatId: string; isGroup: boolean; body: string; sentAt?: number; isHistory?: boolean };
+export type IncomingWhatsAppMessage = { adminId: number; from: string; chatId: string; isGroup: boolean; body: string; sentAt?: number; isHistory?: boolean; quotedText?: string };
 export type WhatsAppGroup = { identifier: string; label: string };
 type MessageHandler = (message: IncomingWhatsAppMessage) => Promise<{ responseText: string } | null>;
 export type WhatsAppEvent = { adminId: number; type: "connected" | "disconnected" | "logged_out" | "replaced" | "code_expired" | "error"; detail?: string; phoneNumber?: string | null };
@@ -47,6 +47,13 @@ function phoneJid(value: string) {
   if (digits.startsWith("0")) digits = `972${digits.slice(1)}`;
   return `${digits}@s.whatsapp.net`;
 }
+/** Text of the message this one replies to ("quotes"), if any. */
+function quotedText(message: WAMessage) {
+  const content = normalizeMessageContent(message.message);
+  const quoted = content?.extendedTextMessage?.contextInfo?.quotedMessage;
+  return (quoted?.conversation || quoted?.extendedTextMessage?.text || "").trim();
+}
+
 function messageText(message: WAMessage) {
   const content = normalizeMessageContent(message.message);
   return (content?.conversation || content?.extendedTextMessage?.text || content?.imageMessage?.caption || content?.videoMessage?.caption || "").trim();
@@ -348,7 +355,7 @@ class WhatsAppWebManager {
     let sender = plainIdentifier(jidNormalizedUser(senderJid));
     if (senderJid.endsWith("@lid")) sender = plainIdentifier((await client.signalRepository.lidMapping.getPNForLID(jidNormalizedUser(senderJid)).catch(() => null)) || senderJid);
     try {
-      const result = await this.messageHandler({ adminId, from: sender, chatId: isGroup ? plainIdentifier(remoteJid) : sender, isGroup, body, sentAt: Number(message.messageTimestamp) * 1000, isHistory });
+      const result = await this.messageHandler({ adminId, from: sender, chatId: isGroup ? plainIdentifier(remoteJid) : sender, isGroup, body, sentAt: Number(message.messageTimestamp) * 1000, isHistory, quotedText: quotedText(message) || undefined });
       if (result?.responseText) {
         const processedAt = Date.now();
         // Reply on the exact inbound chat address. New WhatsApp accounts often

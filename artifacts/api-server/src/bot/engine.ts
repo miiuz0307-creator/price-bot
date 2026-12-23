@@ -87,6 +87,7 @@ import { findClosestProduct } from "../bot/search";
 import { messageCredit, messageHeader, formatProductResponse, formatHourlyPricingResponse, formatExtrasResponse } from "../bot/replies";
 import { normalizeCurrency, productDto, adminDto, targetDto, lookupRequestDto } from "../routes/dto";
 import { audit } from "../services/audit";
+import { buildRouteDraft } from "../services/route-draft";
 import { stripProductLinks } from "../lib/strip-links";
 import { primaryOwnerPhone, primaryOwnerLabel, ownerBootstrapAllowed, getOrCreateOwnerAdmin } from "../services/owner";
 
@@ -117,6 +118,66 @@ export function catalogPlaceNames(
  * shared with. Management commands and missing-price alerts stay inside it
  * (before, every manager in the system received every workspace's alerts).
  */
+const noPriceNotificationTitle = "📍 *בקשת מחיר ללא מחיר במחירון*";
+
+/**
+ * Who gets "no price" notifications on WhatsApp: the workspace's managers, plus the
+ * numbers in PRICE_REQUEST_NOTIFY_PHONES (comma separated) — once each.
+ */
+async function priceRequestRecipients(adminId: number) {
+  const members = await workspaceMembers(adminId);
+  const extra = (process.env.PRICE_REQUEST_NOTIFY_PHONES ?? "").split(/[,\s]+/u).filter(Boolean);
+  return [...new Set([...members.map((member) => member.phone), ...extra].map(normalizePhone).filter((phone) => phone.length >= 11))];
+}
+
+/**
+ * A manager replies to a "no price" notification with the price ("120" or "120 220"):
+ * the route is added to the catalog at once, filled in like the website's quick add.
+ * Returns the reply text, or null when the message is not such a reply.
+ */
+async function addRouteFromNotificationReply(adminId: number, from: string, body: string, quoted: string | undefined) {
+  if (!quoted?.startsWith(noPriceNotificationTitle)) return null;
+  const numbers = [...body.matchAll(/(?<![\d:/])(\d{2,4})(?![\d:/])/gu)].map((match) => Number(match[1])).filter((value) => value >= 20 && value <= 9000);
+  if (!numbers.length) return null;
+  const allowed = await priceRequestRecipients(adminId);
+  if (!allowed.includes(normalizePhone(from))) return "אין לך הרשאה להוסיף מחירים למחירון.";
+  const routeLine = quoted.split("\n").find((line) => line.startsWith("מסלול:"))?.replace(/^מסלול:\s*/u, "").replace(/^מ\s+/u, "").trim() ?? "";
+  const [products, abbreviations] = await Promise.all([
+    db.select().from(priceBotProducts),
+    db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
+  ]);
+  const route = parseUnlistedRoute(routeLine, catalogPlaceNames(products, abbreviations));
+  if (!route) return `לא הצלחתי להבין את המסלול "${routeLine}". הוסיפו אותו באתר הניהול.`;
+  const [price, roundTrip = null] = numbers;
+  const draft = await buildRouteDraft(route.origin, route.destination, price, roundTrip);
+  if (draft.existing) {
+    return `ℹ️ המסלול *${draft.existing.name}* כבר קיים במחירון — לא שיניתי אותו. לשינוי מחיר היכנסו לאתר הניהול.`;
+  }
+  const [row] = await db.insert(priceBotProducts).values({
+    name: draft.name, price: String(price), currency: "ILS", aliases: draft.aliases,
+    distance: draft.distance, duration: draft.duration, level: draft.level, waitTime: draft.waitTime,
+    priceMatrix: draft.priceMatrix, active: true, subtitle: "", notes: "", sections: [],
+  }).returning();
+  publish(["catalog"]);
+  void audit(null, "product.create", { type: "product", id: row.id }, { label: row.name, priceMatrix: row.priceMatrix, via: "whatsapp-reply", by: normalizePhone(from) }, null);
+  logger.info({ adminId, route: row.name, priceMatrix: row.priceMatrix }, "Route added from WhatsApp reply");
+  const [regular, regularSides, small, smallSides, roomy, roomySides, sienna, siennaSides] = draft.priceMatrix;
+  return [
+    `✅ *נוסף למחירון: ${row.name}*`,
+    "",
+    draft.distance ? `🛤️ מרחק: ${draft.distance}` : undefined,
+    draft.duration ? `⌚️ זמן: ${draft.duration}` : undefined,
+    draft.level ? `🧾 סוג מחירון: ${draft.level}` : undefined,
+    `🚗 4 מק': ₪${regular} · צדדים ₪${regularSides}`,
+    `🚙 6 מק' קטן: ₪${small} · צדדים ₪${smallSides}`,
+    `🚐 6 מק' מרווח: ₪${roomy} · צדדים ₪${roomySides}`,
+    `🚌 7 מק': ₪${sienna} · צדדים ₪${siennaSides}`,
+    draft.waitTime ? `⏳ המתנה בצדדים: ${draft.waitTime}` : undefined,
+    "",
+    draft.exactMatch ? "שאר המחירים הועתקו ממסלולים עם אותו מחיר." : "שאר המחירים חושבו לפי המסלולים הכי קרובים — כדאי לבדוק באתר.",
+  ].filter((line) => line !== undefined).join("\n");
+}
+
 async function workspaceMembers(adminId: number) {
   return db.select({ phone: priceBotAdmins.phone }).from(priceBotAdmins)
     .where(and(eq(priceBotAdmins.active, true), or(eq(priceBotAdmins.id, adminId), eq(priceBotAdmins.whatsappOwnerId, adminId))));
@@ -341,10 +402,10 @@ export async function processPriceBotMessage({
     });
   }
   if (target && notifyAdmins && !matched && !estimate && groupPriceQuery) {
-    const notification = `📍 *בקשת מחיר ללא מחיר במחירון*\nמסלול: ${body.trim()}\nמאת: ${from}\n${localRouteWithoutPrice ? "נסיעה בתוך העיר — לא נשלחה הערכת מפות." : "לא נשלחה הערכת מחיר."}\nהבקשה ממתינה באתר הניהול.`;
-    void workspaceMembers(adminId)
-      .then((admins) => Promise.all(admins.map((manager) =>
-        whatsappWeb.sendMessageToPhone(adminId, manager.phone, notification),
+    const notification = `${noPriceNotificationTitle}\nמסלול: ${body.trim()}\nמאת: ${from}\n${localRouteWithoutPrice ? "נסיעה בתוך העיר — לא נשלחה הערכת מפות." : "לא נשלחה הערכת מחיר."}\nהבקשה ממתינה באתר הניהול.\n\n💡 *להוספה למחירון:* השב/י להודעה הזו עם המחיר לרכב רגיל, ואפשר גם צדדים (למשל: 120 220).`;
+    void priceRequestRecipients(adminId)
+      .then((phones) => Promise.all(phones.map((phone) =>
+        whatsappWeb.sendMessageToPhone(adminId, phone, notification),
       ))).then((delivered) => {
       if (delivered.some((success) => !success)) {
         logger.warn({ adminId }, "Some price request notifications could not be delivered; request remains in dashboard");
@@ -425,6 +486,10 @@ whatsappWeb.registerMessageHandler((message) => oneAtATime(async () => {
   const handle = async () => {
     if (message.isGroup) await captureSurgeQuote(message);
     if (message.isHistory) return null;
+    if (!message.isGroup && message.quotedText) {
+      const added = await addRouteFromNotificationReply(message.adminId, message.from, message.body, message.quotedText);
+      if (added) return { responseText: added };
+    }
     const result = await processPriceBotMessage(message);
     return result.shouldReply ? result : null;
   };

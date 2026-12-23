@@ -74,6 +74,7 @@ import { expandCustomAbbreviations, expandPlaceName, isBuiltInAbbreviation, norm
 import { drivingDistanceKm, drivingRouteDetails, draftFromCatalog, formatCatalogDistance, formatCatalogDuration, estimateReferenceRoute, estimatedPriceMatrix, estimatedWaitTime, formatRouteEstimate, isIntraCityRoute, parseUnlistedRoute, requiresManualCatalogPrice, resolveRouteAddresses } from "../services/route-estimate";
 import { formatBillingCalculation, parseBillingAmount } from "../services/billing-calculator";
 import { logger } from "../lib/logger";
+import { buildRouteDraft } from "../services/route-draft";
 import { formatSurgePrice, isSurgeAboveCatalog, isSurgeActiveAt, matchSurgeProduct, matchesSurgeDirection, parseSurgeQuotes, sortSurgeOffers, surgeDirectionKey, surgeEffectiveExpiry, surgeLifetimeMs } from "../services/surge-pricing";
 
 import { sessionCookieName, sessionLifetimeMs, scrypt, hashCode, verifyCode, validCode, loginKeys, loginRetryAfterSeconds, recordLoginFailure, rejectIfLoginBlocked, loginFailures, sendSession, endCurrentSession, revokeAllSessions, requireAdmin, requireOwner, requirePermission, hasPermission, effectivePermissions, isPermission, allPermissions, workspaceId, type Permission, type AuthAdmin } from "../auth/admin-auth";
@@ -127,38 +128,12 @@ router.post("/products/draft", requirePermission("catalog.edit"), async (req, re
       res.status(400).json({ error: "מלאו מוצא, יעד ומחיר תקין." });
       return;
     }
-    const [products, abbreviations] = await Promise.all([
-      db.select().from(priceBotProducts),
-      db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
-    ]);
-    const draft = draftFromCatalog(price, roundTrip, products);
-    // "פת" → "פתח תקווה": the route gets full place names (like the rest of the catalog),
-    // Google Maps is asked about the town, and what the manager typed stays an alias.
-    const fullOrigin = expandPlaceName(origin, abbreviations) || origin;
-    const fullDestination = expandPlaceName(destination, abbreviations) || destination;
-    const name = `${fullOrigin} ⇔ ${fullDestination}`;
-    const aliases = [...new Set([
-      `${fullOrigin} ${fullDestination}`, `${fullDestination} ${fullOrigin}`,
-      `${origin} ${destination}`, `${destination} ${origin}`,
-    ])];
-    const sameName = (value: string) => normalizeSearchText(value) === normalizeSearchText(name)
-      || normalizeSearchText(value) === normalizeSearchText(`${fullDestination} ⇔ ${fullOrigin}`);
-    let existing = products.find((product) => sameName(product.name)) ?? null;
-    for (const query of [name, ...aliases]) {
-      if (existing) break;
-      const result = findClosestProduct(products, query, false);
-      if (result?.kind === "match" && !result.corrected) existing = result.product;
-    }
-    let distance = "";
-    let duration = "";
-    let mapsError = false;
-    try {
-      const route = await drivingRouteDetails(fullOrigin, fullDestination);
-      if (route) {
-        distance = formatCatalogDistance(route.distanceKm);
-        duration = formatCatalogDuration(route.minutes);
-      } else mapsError = true;
-    } catch (error) {
+    const draft = await buildRouteDraft(origin, destination, price, roundTrip);
+    res.json({
+      ...draft,
+      existing: draft.existing ? { id: draft.existing.id, name: draft.existing.name } : null,
+    });
+  } catch (error) {
       mapsError = true;
       logger.warn({ err: error }, "Route draft: Google Maps lookup failed");
     }
