@@ -88,7 +88,7 @@ maintenanceRouter.post("/catalog/import", async (req, res, next) => {
   }
 });
 
-type RouteDetails = { name: string; fromMaps?: boolean; removeAliases?: string[]; distance?: string; duration?: string; level?: string; waitTime?: string; subtitle?: string; notes?: string };
+type RouteDetails = { name: string; fromMaps?: boolean; removeAliases?: string[]; priceMatrix?: number[]; distance?: string; duration?: string; level?: string; waitTime?: string; subtitle?: string; notes?: string };
 
 maintenanceRouter.post("/catalog/update", async (req, res, next) => {
   try {
@@ -120,8 +120,11 @@ maintenanceRouter.post("/catalog/update", async (req, res, next) => {
         const remove = new Set(route.removeAliases.map(normalizeSearchText));
         if (current) aliases = current.aliases.filter((alias) => !remove.has(normalizeSearchText(alias)));
       }
-      if (!Object.keys(fields).length && !aliases) { notFound.push(`${name} (no details)`); continue; }
-      const rows = await db.update(priceBotProducts).set({ ...fields, ...(aliases ? { aliases } : {}) }).where(eq(priceBotProducts.name, name)).returning({ name: priceBotProducts.name });
+      // Correct all 8 prices of a route (4 seats … 7 seats, each with round trip).
+      const matrix = Array.isArray(route.priceMatrix) && route.priceMatrix.length === 8 && route.priceMatrix.every((value) => Number.isFinite(value) && value > 0)
+        ? route.priceMatrix.map((value) => Math.round(value)) : undefined;
+      if (!Object.keys(fields).length && !aliases && !matrix) { notFound.push(`${name} (no details)`); continue; }
+      const rows = await db.update(priceBotProducts).set({ ...fields, ...(aliases ? { aliases } : {}), ...(matrix ? { priceMatrix: matrix, price: String(matrix[0]) } : {}) }).where(eq(priceBotProducts.name, name)).returning({ name: priceBotProducts.name });
       if (rows.length) updated.push(name); else notFound.push(name);
     }
     logger.info({ updated: updated.length, notFound: notFound.length }, "Catalog details update from maintenance");

@@ -88,6 +88,7 @@ import { messageCredit, messageHeader, formatProductResponse, formatHourlyPricin
 import { normalizeCurrency, productDto, adminDto, targetDto, lookupRequestDto } from "../routes/dto";
 import { audit } from "../services/audit";
 import { buildRouteDraft } from "../services/route-draft";
+import { parsePriceMessage } from "../services/pasted-price";
 import { stripProductLinks } from "../lib/strip-links";
 import { primaryOwnerPhone, primaryOwnerLabel, ownerBootstrapAllowed, getOrCreateOwnerAdmin } from "../services/owner";
 
@@ -137,10 +138,19 @@ async function priceRequestRecipients(adminId: number) {
  */
 async function addRouteFromNotificationReply(adminId: number, from: string, body: string, quoted: string | undefined) {
   if (!quoted?.startsWith(noPriceNotificationTitle)) return null;
-  const numbers = [...body.matchAll(/(?<![\d:/])(\d{2,4})(?![\d:/])/gu)].map((match) => Number(match[1])).filter((value) => value >= 20 && value <= 9000);
-  if (!numbers.length) return null;
+  // Either a whole price message (pasted or forwarded, with ₪ prices) or only the
+  // price(s): "120" / "120 220". Anything else — km, minutes, chat — is not a price.
+  const pasted = parsePriceMessage(body);
+  const shortPrices = body.trim().match(/^₪?\s*(\d{2,4})(?:\s*[,/\s]\s*₪?\s*(\d{2,4}))?\s*₪?$/u);
+  if (!pasted && !shortPrices) {
+    return /\d/u.test(body)
+      ? "לא הבנתי את המחיר. השב/י להתראה רק עם המחיר לרכב רגיל (למשל 120), או 120 220 עם צדדים — או הדבק/י הודעת מחיר מלאה של הבוט."
+      : null;
+  }
   const allowed = await priceRequestRecipients(adminId);
   if (!allowed.includes(normalizePhone(from))) return "אין לך הרשאה להוסיף מחירים למחירון.";
+  if (pasted) return saveRouteFromPriceMessage(adminId, from, pasted);
+  const numbers = [Number(shortPrices![1]), ...(shortPrices![2] ? [Number(shortPrices![2])] : [])];
   const routeLine = quoted.split("\n").find((line) => line.startsWith("מסלול:"))?.replace(/^מסלול:\s*/u, "").replace(/^מ\s+/u, "").trim() ?? "";
   const [products, abbreviations] = await Promise.all([
     db.select().from(priceBotProducts),
@@ -161,20 +171,49 @@ async function addRouteFromNotificationReply(adminId: number, from: string, body
   publish(["catalog"]);
   void audit(null, "product.create", { type: "product", id: row.id }, { label: row.name, priceMatrix: row.priceMatrix, via: "whatsapp-reply", by: normalizePhone(from) }, null);
   logger.info({ adminId, route: row.name, priceMatrix: row.priceMatrix }, "Route added from WhatsApp reply");
-  const [regular, regularSides, small, smallSides, roomy, roomySides, sienna, siennaSides] = draft.priceMatrix;
+  return routeSavedReply(row, "נוסף למחירון",
+    draft.exactMatch ? "שאר המחירים הועתקו ממסלולים עם אותו מחיר." : "שאר המחירים חושבו לפי המסלולים הכי קרובים — כדאי לבדוק באתר.");
+}
+
+/** A manager's full price message: add the route, or update it when it already exists. */
+async function saveRouteFromPriceMessage(adminId: number, from: string, pasted: NonNullable<ReturnType<typeof parsePriceMessage>>) {
+  const [origin, destination] = pasted.name.split("⇔").map((part) => part.trim());
+  const draft = await buildRouteDraft(origin, destination, pasted.priceMatrix[0], pasted.priceMatrix[1]);
+  const fields = {
+    price: String(pasted.priceMatrix[0]), priceMatrix: pasted.priceMatrix,
+    distance: pasted.distance || draft.distance, duration: pasted.duration || draft.duration,
+    level: pasted.level || draft.level, waitTime: pasted.waitTime || draft.waitTime,
+  };
+  let row;
+  if (draft.existing) {
+    [row] = await db.update(priceBotProducts).set(fields).where(eq(priceBotProducts.id, draft.existing.id)).returning();
+    void audit(null, "product.update", { type: "product", id: row.id }, { label: row.name, priceMatrix: row.priceMatrix, via: "whatsapp-reply", by: normalizePhone(from) }, null);
+  } else {
+    [row] = await db.insert(priceBotProducts).values({
+      name: draft.name, currency: "ILS", aliases: draft.aliases, active: true, subtitle: "", notes: "", sections: [], ...fields,
+    }).returning();
+    void audit(null, "product.create", { type: "product", id: row.id }, { label: row.name, priceMatrix: row.priceMatrix, via: "whatsapp-reply", by: normalizePhone(from) }, null);
+  }
+  publish(["catalog"]);
+  logger.info({ adminId, route: row.name, priceMatrix: row.priceMatrix, updated: Boolean(draft.existing) }, "Route saved from WhatsApp price message");
+  return routeSavedReply(row, draft.existing ? "עודכן במחירון" : "נוסף למחירון", "המחירים נלקחו מההודעה ששלחת.");
+}
+
+function routeSavedReply(row: typeof priceBotProducts.$inferSelect, action: string, footer: string) {
+  const [regular, regularSides, small, smallSides, roomy, roomySides, sienna, siennaSides] = row.priceMatrix;
   return [
-    `✅ *נוסף למחירון: ${row.name}*`,
+    `✅ *${action}: ${row.name}*`,
     "",
-    draft.distance ? `🛤️ מרחק: ${draft.distance}` : undefined,
-    draft.duration ? `⌚️ זמן: ${draft.duration}` : undefined,
-    draft.level ? `🧾 סוג מחירון: ${draft.level}` : undefined,
+    row.distance ? `🛤️ מרחק: ${row.distance}` : undefined,
+    row.duration ? `⌚️ זמן: ${row.duration}` : undefined,
+    row.level ? `🧾 סוג מחירון: ${row.level}` : undefined,
     `🚗 4 מק': ₪${regular} · צדדים ₪${regularSides}`,
     `🚙 6 מק' קטן: ₪${small} · צדדים ₪${smallSides}`,
     `🚐 6 מק' מרווח: ₪${roomy} · צדדים ₪${roomySides}`,
     `🚌 7 מק': ₪${sienna} · צדדים ₪${siennaSides}`,
-    draft.waitTime ? `⏳ המתנה בצדדים: ${draft.waitTime}` : undefined,
+    row.waitTime ? `⏳ המתנה בצדדים: ${row.waitTime}` : undefined,
     "",
-    draft.exactMatch ? "שאר המחירים הועתקו ממסלולים עם אותו מחיר." : "שאר המחירים חושבו לפי המסלולים הכי קרובים — כדאי לבדוק באתר.",
+    footer,
   ].filter((line) => line !== undefined).join("\n");
 }
 
@@ -402,7 +441,7 @@ export async function processPriceBotMessage({
     });
   }
   if (target && notifyAdmins && !matched && !estimate && groupPriceQuery) {
-    const notification = `${noPriceNotificationTitle}\nמסלול: ${body.trim()}\nמאת: ${from}\n${localRouteWithoutPrice ? "נסיעה בתוך העיר — לא נשלחה הערכת מפות." : "לא נשלחה הערכת מחיר."}\nהבקשה ממתינה באתר הניהול.\n\n💡 *להוספה למחירון:* השב/י להודעה הזו עם המחיר לרכב רגיל, ואפשר גם צדדים (למשל: 120 220).`;
+    const notification = `${noPriceNotificationTitle}\nמסלול: ${body.trim()}\nמאת: ${from}\n${localRouteWithoutPrice ? "נסיעה בתוך העיר — לא נשלחה הערכת מפות." : "לא נשלחה הערכת מחיר."}\nהבקשה ממתינה באתר הניהול.\n\n💡 *להוספה למחירון:* השב/י להודעה הזו עם המחיר לרכב רגיל, ואפשר גם צדדים (למשל: 120 220) — או עם הודעת מחיר מלאה של הבוט.`;
     void priceRequestRecipients(adminId)
       .then((phones) => Promise.all(phones.map((phone) =>
         whatsappWeb.sendMessageToPhone(adminId, phone, notification),
