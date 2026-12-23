@@ -134,15 +134,6 @@ router.post("/products/draft", requirePermission("catalog.edit"), async (req, re
       existing: draft.existing ? { id: draft.existing.id, name: draft.existing.name } : null,
     });
   } catch (error) {
-      mapsError = true;
-      logger.warn({ err: error }, "Route draft: Google Maps lookup failed");
-    }
-    res.json({
-      name, aliases, priceMatrix: draft.priceMatrix, distance, duration, level: draft.level, waitTime: draft.waitTime,
-      similarRoutes: draft.similarRoutes, exactMatch: draft.exactMatch, mapsFound: !mapsError,
-      existing: existing ? { id: existing.id, name: existing.name } : null,
-    });
-  } catch (error) {
     next(error);
   }
 });
