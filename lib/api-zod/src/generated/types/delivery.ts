@@ -15,8 +15,12 @@ export interface Delivery {
   /** @nullable */
   trunkPrice: number | null;
   /** @nullable */
+  fixedSpecialPrice: number | null;
+  /** @nullable */
   specialPrice: number | null;
   notes: string;
   active: boolean;
+  pending: boolean;
+  sourceNote: string;
   updatedAt: string;
 }

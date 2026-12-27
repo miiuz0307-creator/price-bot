@@ -14,6 +14,9 @@ export interface DeliveryInput {
   envelopePrice?: number | null;
   /** @nullable */
   trunkPrice?: number | null;
+  /** @nullable */
+  fixedSpecialPrice?: number | null;
   notes?: string;
   active?: boolean;
+  pending?: boolean;
 }

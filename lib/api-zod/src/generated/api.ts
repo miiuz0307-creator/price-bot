@@ -297,9 +297,12 @@ export const ListDeliveriesResponseItem = zod.object({
   "aliases": zod.array(zod.string()),
   "envelopePrice": zod.number().nullable(),
   "trunkPrice": zod.number().nullable(),
+  "fixedSpecialPrice": zod.number().nullable(),
   "specialPrice": zod.number().nullable(),
   "notes": zod.string(),
   "active": zod.boolean(),
+  "pending": zod.boolean(),
+  "sourceNote": zod.string(),
   "updatedAt": zod.string()
 })
 export const ListDeliveriesResponse = zod.array(ListDeliveriesResponseItem)
@@ -317,8 +320,10 @@ export const CreateDeliveryBody = zod.object({
   "aliases": zod.array(zod.string()).optional(),
   "envelopePrice": zod.number().nullish(),
   "trunkPrice": zod.number().nullish(),
+  "fixedSpecialPrice": zod.number().nullish(),
   "notes": zod.string().optional(),
-  "active": zod.boolean().optional()
+  "active": zod.boolean().optional(),
+  "pending": zod.boolean().optional()
 })
 
 export const CreateDeliveryResponse = zod.object({
@@ -327,9 +332,12 @@ export const CreateDeliveryResponse = zod.object({
   "aliases": zod.array(zod.string()),
   "envelopePrice": zod.number().nullable(),
   "trunkPrice": zod.number().nullable(),
+  "fixedSpecialPrice": zod.number().nullable(),
   "specialPrice": zod.number().nullable(),
   "notes": zod.string(),
   "active": zod.boolean(),
+  "pending": zod.boolean(),
+  "sourceNote": zod.string(),
   "updatedAt": zod.string()
 })
 
@@ -350,8 +358,10 @@ export const UpdateDeliveryBody = zod.object({
   "aliases": zod.array(zod.string()).optional(),
   "envelopePrice": zod.number().nullish(),
   "trunkPrice": zod.number().nullish(),
+  "fixedSpecialPrice": zod.number().nullish(),
   "notes": zod.string().optional(),
-  "active": zod.boolean().optional()
+  "active": zod.boolean().optional(),
+  "pending": zod.boolean().optional()
 })
 
 export const UpdateDeliveryResponse = zod.object({
@@ -360,9 +370,12 @@ export const UpdateDeliveryResponse = zod.object({
   "aliases": zod.array(zod.string()),
   "envelopePrice": zod.number().nullable(),
   "trunkPrice": zod.number().nullable(),
+  "fixedSpecialPrice": zod.number().nullable(),
   "specialPrice": zod.number().nullable(),
   "notes": zod.string(),
   "active": zod.boolean(),
+  "pending": zod.boolean(),
+  "sourceNote": zod.string(),
   "updatedAt": zod.string()
 })
 

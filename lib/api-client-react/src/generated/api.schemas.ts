@@ -59,9 +59,13 @@ export interface Delivery {
   /** @nullable */
   trunkPrice: number | null;
   /** @nullable */
+  fixedSpecialPrice: number | null;
+  /** @nullable */
   specialPrice: number | null;
   notes: string;
   active: boolean;
+  pending: boolean;
+  sourceNote: string;
   updatedAt: string;
 }
 
@@ -73,8 +77,11 @@ export interface DeliveryInput {
   envelopePrice?: number | null;
   /** @nullable */
   trunkPrice?: number | null;
+  /** @nullable */
+  fixedSpecialPrice?: number | null;
   notes?: string;
   active?: boolean;
+  pending?: boolean;
 }
 
 export interface AbbreviationInput {
