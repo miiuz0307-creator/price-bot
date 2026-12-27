@@ -872,7 +872,7 @@ components:
         updatedAt: { type: string }
     Delivery:
       type: object
-      required: [id, name, aliases, envelopePrice, trunkPrice, specialPrice, notes, active, updatedAt]
+      required: [id, name, aliases, envelopePrice, trunkPrice, fixedSpecialPrice, specialPrice, notes, active, pending, sourceNote, updatedAt]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -881,9 +881,12 @@ components:
           items: { type: string }
         envelopePrice: { type: ["number", "null"] }
         trunkPrice: { type: ["number", "null"] }
+        fixedSpecialPrice: { type: ["number", "null"] }
         specialPrice: { type: ["number", "null"] }
         notes: { type: string }
         active: { type: boolean }
+        pending: { type: boolean }
+        sourceNote: { type: string }
         updatedAt: { type: string }
     DeliveryInput:
       type: object
@@ -895,8 +898,10 @@ components:
           items: { type: string }
         envelopePrice: { type: ["number", "null"] }
         trunkPrice: { type: ["number", "null"] }
+        fixedSpecialPrice: { type: ["number", "null"] }
         notes: { type: string }
         active: { type: boolean }
+        pending: { type: boolean }
     AbbreviationInput:
       type: object
       required: [shortcut, expansion]

@@ -29,16 +29,19 @@ export async function findDeliveryPrices(query: string) {
   const variants = normalizedSearchVariants(expanded);
   const catalog = findClosestProduct(products.filter((product) => product.active), expanded, false);
   const ride = catalog?.kind === "match" && !catalog.corrected ? catalog.product : null;
-  const delivery = deliveries.find((row) => row.active && sameRoute(row, variants))
+  const live = deliveries.filter((row) => row.active && !row.pending);
+  const delivery = live.find((row) => sameRoute(row, variants))
     // Same route as the catalog's ride, written differently.
-    ?? (ride ? deliveries.find((row) => row.active && sameRoute(row, normalizedSearchVariants(ride.name))) : undefined)
+    ?? (ride ? live.find((row) => sameRoute(row, normalizedSearchVariants(ride.name))) : undefined)
     ?? null;
-  const special = ride && Number(ride.priceMatrix?.[0] ?? ride.price) > 0 ? Number(ride.priceMatrix?.[0] ?? ride.price) : null;
+  const ridePrice = ride && Number(ride.priceMatrix?.[0] ?? ride.price) > 0 ? Number(ride.priceMatrix?.[0] ?? ride.price) : null;
+  const special = delivery?.specialPrice ?? ridePrice;
   return {
     name: delivery?.name ?? ride?.name ?? null,
     envelope: delivery?.envelopePrice ?? null,
     trunk: delivery?.trunkPrice ?? null,
     special,
+    ridePrice,
     notes: delivery?.notes ?? "",
     distance: ride?.distance || "",
     duration: ride?.duration || "",

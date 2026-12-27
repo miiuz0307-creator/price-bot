@@ -296,8 +296,10 @@ async function deliveryDto(row: PriceBotDelivery) {
   return {
     id: row.id, name: row.name, aliases: row.aliases,
     envelopePrice: row.envelopePrice ?? null, trunkPrice: row.trunkPrice ?? null,
-    specialPrice: prices?.special ?? null,
-    notes: row.notes, active: row.active, updatedAt: row.updatedAt.toISOString(),
+    fixedSpecialPrice: row.specialPrice ?? null,
+    specialPrice: row.specialPrice ?? prices?.ridePrice ?? null,
+    notes: row.notes, active: row.active, pending: row.pending, sourceNote: row.sourceNote,
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -313,11 +315,14 @@ function parseDelivery(body: unknown) {
   };
   const envelopePrice = price(value.envelopePrice);
   const trunkPrice = price(value.trunkPrice);
-  if (name.length < 3 || Number.isNaN(envelopePrice) || Number.isNaN(trunkPrice)) return null;
+  const specialPrice = price(value.fixedSpecialPrice);
+  if (name.length < 3 || [envelopePrice, trunkPrice, specialPrice].some((item) => Number.isNaN(item))) return null;
   return {
-    name, aliases: [...new Set(aliases)], envelopePrice, trunkPrice,
+    name, aliases: [...new Set(aliases)], envelopePrice, trunkPrice, specialPrice,
     notes: String(value.notes ?? "").trim().slice(0, 500),
     active: value.active === undefined ? true : Boolean(value.active),
+    // Saving from the page (✓ or edit) approves an uploaded route.
+    pending: value.pending === true,
   };
 }
 

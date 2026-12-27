@@ -1,6 +1,6 @@
 import express, { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, priceBotAbbreviations, priceBotProducts, type PriceSection } from "@workspace/db";
+import { db, priceBotAbbreviations, priceBotDeliveries, priceBotProducts, type PriceSection } from "@workspace/db";
 import { findClosestProduct } from "../bot/search";
 import { expandCustomAbbreviations, expandPlaceName, normalizeSearchText, normalizedSearchVariants } from "../services/catalog-search";
 import { drivingRouteDetails, formatCatalogDistance, formatCatalogDuration } from "../services/route-estimate";
@@ -129,6 +129,35 @@ maintenanceRouter.post("/catalog/update", async (req, res, next) => {
     }
     logger.info({ updated: updated.length, notFound: notFound.length }, "Catalog details update from maintenance");
     res.json({ updated, notFound });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Upload a delivery price list for review: each route is added as "pending" (the bot does
+// not use it) until a manager presses ✓ on the deliveries page. Existing routes are skipped.
+maintenanceRouter.post("/catalog/deliveries", async (req, res, next) => {
+  try {
+    const rows = (Array.isArray(req.body?.routes) ? req.body.routes : []).slice(0, 1000) as Record<string, unknown>[];
+    const existing = await db.select({ name: priceBotDeliveries.name, aliases: priceBotDeliveries.aliases }).from(priceBotDeliveries);
+    const known = new Set(existing.flatMap((row) => [row.name, ...row.aliases]).flatMap((value) => normalizedSearchVariants(value)));
+    const price = (value: unknown) => { const number = Math.round(Number(value)); return Number.isFinite(number) && number > 0 ? number : null; };
+    const created: string[] = [];
+    const skipped: string[] = [];
+    for (const route of rows) {
+      const name = String(route.name ?? "").trim();
+      if (!name.includes("⇔")) continue;
+      if (normalizedSearchVariants(name).some((variant) => known.has(variant))) { skipped.push(name); continue; }
+      await db.insert(priceBotDeliveries).values({
+        name, aliases: [], envelopePrice: price(route.envelopePrice), trunkPrice: price(route.trunkPrice),
+        specialPrice: price(route.fixedSpecialPrice), notes: "", active: true, pending: true,
+        sourceNote: String(route.note ?? "").slice(0, 300),
+      });
+      normalizedSearchVariants(name).forEach((variant) => known.add(variant));
+      created.push(name);
+    }
+    logger.info({ created: created.length, skipped: skipped.length }, "Delivery list uploaded for review");
+    res.json({ created, skipped });
   } catch (error) {
     next(error);
   }

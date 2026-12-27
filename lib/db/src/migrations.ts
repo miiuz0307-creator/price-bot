@@ -230,6 +230,14 @@ CREATE TABLE IF NOT EXISTS price_bot_deliveries (
 );
 `,
   },
+  {
+    id: "0006_delivery_review",
+    sql: `
+ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS special_price integer;
+ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS pending boolean NOT NULL DEFAULT false;
+ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS source_note text NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 /** Applies pending migrations once, under an advisory lock (safe with several instances). */

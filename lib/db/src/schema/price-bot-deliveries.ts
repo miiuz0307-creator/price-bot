@@ -10,6 +10,12 @@ export const priceBotDeliveries = pgTable("price_bot_deliveries", {
   aliases: text("aliases").array().notNull().default([]),
   envelopePrice: integer("envelope_price"),
   trunkPrice: integer("trunk_price"),
+  /** A fixed special price; when empty the special is the route's regular ride price. */
+  specialPrice: integer("special_price"),
+  /** Uploaded from a list and waiting for the manager's ✓ — the bot does not use it yet. */
+  pending: boolean("pending").notNull().default(false),
+  /** Where the prices came from (managers only, never sent to customers). */
+  sourceNote: text("source_note").notNull().default(""),
   notes: text("notes").notNull().default(""),
   active: boolean("active").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
