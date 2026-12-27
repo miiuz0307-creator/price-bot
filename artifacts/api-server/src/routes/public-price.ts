@@ -7,6 +7,7 @@ import { jerusalemRemoteNeighborhoodMatrix, jerusalemRemoteNeighborhoods } from 
 import { expandCustomAbbreviations } from "../services/catalog-search";
 import { parseUnlistedRoute } from "../services/route-estimate";
 import { logger } from "../lib/logger";
+import { deliveryCategories, findDeliveryPrices } from "../services/deliveries";
 
 /**
  * Read-only price API for outside systems (e.g. a phone line). The caller sends the
@@ -124,3 +125,41 @@ publicPriceRouter.get("/price", async (req, res, next) => {
   }
 });
 
+
+/**
+ * Delivery prices — what the bot answers to "מ משלוח בב ים".
+ * GET /api/public/delivery?from=בני ברק&to=ירושלים   (or ?q=בב ים), same key as /price.
+ */
+publicPriceRouter.get("/delivery", async (req, res, next) => {
+  try {
+    if (!keyOk(req.get("x-api-key") ?? req.query.key)) {
+      res.status(401).json({ ok: false, error: "invalid api key" });
+      return;
+    }
+    const text = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 100) : "");
+    const from = text(req.query.from);
+    const to = text(req.query.to);
+    const query = from && to ? `${from} ${to}` : text(req.query.q);
+    if (!query) {
+      res.status(400).json({ ok: false, error: "send from and to (or q)" });
+      return;
+    }
+    const prices = await findDeliveryPrices(query);
+    const values = { envelope: prices.envelope, trunk: prices.trunk, special: prices.special };
+    const found = Boolean(prices.name && (prices.envelope || prices.trunk || prices.special));
+    res.json({
+      ok: true, found, query,
+      route: found ? prices.name : null,
+      distance: prices.distance || null,
+      duration: prices.duration || null,
+      notes: prices.notes || null,
+      // envelope = שקית / מעטפה, trunk = תופס פגאז' / למקדים, special = ספיישל
+      categories: found ? deliveryCategories.map((category) => ({
+        key: category.key, title: category.title, detail: category.detail, price: values[category.key] ?? null,
+      })) : [],
+    });
+  } catch (error) {
+    logger.warn({ err: error }, "Public delivery API failed");
+    next(error);
+  }
+});
