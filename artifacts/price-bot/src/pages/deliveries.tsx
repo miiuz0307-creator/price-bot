@@ -26,7 +26,9 @@ export default function DeliveriesPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = create.isPending || update.isPending || remove.isPending;
-  const all = query.data ?? [];
+  // Approved on the page but the list has not reloaded yet: hide at once.
+  const [approvedIds, setApprovedIds] = useState<number[]>([]);
+  const all = useMemo(() => (query.data ?? []).map((row) => (approvedIds.includes(row.id) ? { ...row, pending: false } : row)), [query.data, approvedIds]);
   const rows = useMemo(() => all.filter((row) => !row.pending), [all]);
   const pending = useMemo(() => all.filter((row) => row.pending), [all]);
   const visible = useMemo(() => {
@@ -37,10 +39,19 @@ export default function DeliveriesPage() {
     name: row.name, aliases: row.aliases, envelopePrice: row.envelopePrice ?? null, trunkPrice: row.trunkPrice ?? null,
     fixedSpecialPrice: row.fixedSpecialPrice ?? null, notes: row.notes, active: row.active, pending: row.pending, ...changes,
   });
-  const approve = (row: Delivery) => update.mutate({ id: row.id, data: payload(row, { pending: false }) }, {
-    onSuccess: () => { refresh(); setFeedback(`„${row.name}” אושר — הבוט עונה איתו מעכשיו.`); setError(null); },
-    onError: (reason) => setError(reason instanceof Error ? reason.message : 'לא ניתן לאשר.'),
-  });
+  const approve = (row: Delivery) => {
+    setApprovedIds((ids) => [...ids, row.id]);
+    setFeedback(`„${row.name}” אושר — הבוט עונה איתו מעכשיו.`);
+    setError(null);
+    update.mutate({ id: row.id, data: payload(row, { pending: false }) }, {
+      onSuccess: refresh,
+      onError: (reason) => {
+        setApprovedIds((ids) => ids.filter((id) => id !== row.id));
+        setFeedback(null);
+        setError(reason instanceof Error ? reason.message : `לא ניתן לאשר את „${row.name}”.`);
+      },
+    });
+  };
 
   const reset = () => { setEditing(null); setForm(emptyForm); setError(null); };
   const refresh = () => void client.invalidateQueries({ queryKey: getListDeliveriesQueryKey() });
@@ -145,7 +156,7 @@ export default function DeliveriesPage() {
                   <td className="px-4 py-2 font-mono">{money(row.trunkPrice)}</td>
                   <td className="px-4 py-2 font-mono">{row.fixedSpecialPrice ? money(row.fixedSpecialPrice) : row.specialPrice ? <span title="מחיר נסיעה">{money(row.specialPrice)} <span className="text-xs text-muted-foreground">(נסיעה)</span></span> : '—'}</td>
                   <td className="px-4 py-2"><div className="flex justify-end gap-1">
-                    <button type="button" onClick={() => approve(row)} disabled={busy} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50" aria-label={`אישור ${row.name}`} data-testid={`button-approve-delivery-${row.id}`}><CheckCircle2 className="size-4" /> אישור</button>
+                    <button type="button" onClick={() => approve(row)} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50" aria-label={`אישור ${row.name}`} data-testid={`button-approve-delivery-${row.id}`}><CheckCircle2 className="size-4" /> אישור</button>
                     <button type="button" onClick={() => startEdit(row)} className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-primary" aria-label={`עריכת ${row.name}`}><Pencil className="size-4" /></button>
                     <button type="button" onClick={() => deleteRow(row)} disabled={busy} className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-destructive disabled:opacity-50" aria-label={`מחיקת ${row.name}`}><Trash2 className="size-4" /></button>
                   </div></td>

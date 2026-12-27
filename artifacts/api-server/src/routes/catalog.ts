@@ -77,7 +77,6 @@ import { logger } from "../lib/logger";
 import { buildRouteDraft } from "../services/route-draft";
 import { catalogPlaceNames } from "../bot/engine";
 import { priceBotDeliveries, type PriceBotDelivery } from "@workspace/db";
-import { findDeliveryPrices } from "../services/deliveries";
 import { formatSurgePrice, isSurgeAboveCatalog, isSurgeActiveAt, matchSurgeProduct, matchesSurgeDirection, parseSurgeQuotes, sortSurgeOffers, surgeDirectionKey, surgeEffectiveExpiry, surgeLifetimeMs } from "../services/surge-pricing";
 
 import { sessionCookieName, sessionLifetimeMs, scrypt, hashCode, verifyCode, validCode, loginKeys, loginRetryAfterSeconds, recordLoginFailure, rejectIfLoginBlocked, loginFailures, sendSession, endCurrentSession, revokeAllSessions, requireAdmin, requireOwner, requirePermission, hasPermission, effectivePermissions, isPermission, allPermissions, workspaceId, type Permission, type AuthAdmin } from "../auth/admin-auth";
@@ -291,13 +290,21 @@ router.delete("/abbreviations/:id", requirePermission("catalog.edit"), async (re
 
 // --- Delivery prices ("מ משלוח בב ים") ---------------------------------------------
 
-async function deliveryDto(row: PriceBotDelivery) {
-  const prices = await findDeliveryPrices(row.name).catch(() => null);
+/** The ride price (4 seats) of a delivery route, from catalog rows loaded once for the whole list. */
+function ridePriceFor(name: string, products: (typeof priceBotProducts.$inferSelect)[]) {
+  const result = findClosestProduct(products, name, false);
+  const ride = result?.kind === "match" && !result.corrected ? result.product : null;
+  const price = ride ? Number(ride.priceMatrix?.[0] ?? ride.price) : 0;
+  return price > 0 ? price : null;
+}
+
+async function deliveryDto(row: PriceBotDelivery, products?: (typeof priceBotProducts.$inferSelect)[]) {
+  const catalog = products ?? (await db.select().from(priceBotProducts)).filter((product) => product.active);
   return {
     id: row.id, name: row.name, aliases: row.aliases,
     envelopePrice: row.envelopePrice ?? null, trunkPrice: row.trunkPrice ?? null,
     fixedSpecialPrice: row.specialPrice ?? null,
-    specialPrice: row.specialPrice ?? prices?.ridePrice ?? null,
+    specialPrice: row.specialPrice ?? ridePriceFor(row.name, catalog),
     notes: row.notes, active: row.active, pending: row.pending, sourceNote: row.sourceNote,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -328,8 +335,12 @@ function parseDelivery(body: unknown) {
 
 router.get("/deliveries", async (_req, res, next) => {
   try {
-    const rows = await db.select().from(priceBotDeliveries).orderBy(priceBotDeliveries.name);
-    res.json(await Promise.all(rows.map(deliveryDto)));
+    const [rows, products] = await Promise.all([
+      db.select().from(priceBotDeliveries).orderBy(priceBotDeliveries.name),
+      db.select().from(priceBotProducts),
+    ]);
+    const catalog = products.filter((product) => product.active);
+    res.json(await Promise.all(rows.map((row) => deliveryDto(row, catalog))));
   } catch (error) { next(error); }
 });
 
