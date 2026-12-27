@@ -38,7 +38,8 @@ export async function findDeliveryPrices(query: string) {
     ?? (ride ? live.find((row) => sameRoute(row, normalizedSearchVariants(ride.name))) : undefined)
     ?? null;
   const ridePrice = ride && Number(ride.priceMatrix?.[0] ?? ride.price) > 0 ? Number(ride.priceMatrix?.[0] ?? ride.price) : null;
-  const special = delivery?.specialPrice ?? ridePrice;
+  // The special is always the route's ride price (4 seats) — never typed in.
+  const special = ridePrice;
   return {
     name: delivery?.name ?? ride?.name ?? null,
     envelope: delivery?.envelopePrice ?? null,

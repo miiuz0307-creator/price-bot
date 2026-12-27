@@ -63,11 +63,10 @@ export default function DeliveriesPage() {
       aliases: form.aliases.split(',').map((alias) => alias.trim()).filter(Boolean),
       envelopePrice: price(form.envelopePrice),
       trunkPrice: price(form.trunkPrice),
-      fixedSpecialPrice: price(form.specialPrice),
       notes: form.notes.trim(),
       active: form.active,
     };
-    if (data.name.length < 3 || [data.envelopePrice, data.trunkPrice, data.fixedSpecialPrice].some((value) => value !== null && !(value > 0))) {
+    if (data.name.length < 3 || [data.envelopePrice, data.trunkPrice].some((value) => value !== null && !(value > 0))) {
       setError('מלאו מסלול (למשל בב ים) ומחירים במספרים.');
       return;
     }
@@ -124,9 +123,7 @@ export default function DeliveriesPage() {
               <input type="number" min="1" inputMode="numeric" dir="ltr" value={form.trunkPrice} onChange={(event) => setForm({ ...form, trunkPrice: event.target.value })} className="input-base font-mono" placeholder="120" data-testid="input-delivery-trunk" />
               <span className="text-xs font-normal text-muted-foreground">מסירה תוך 3–4 שעות</span></label>
           </div>
-          <label className="grid gap-1.5 text-sm font-bold"><span>🚖 ספיישל (₪, לא חובה)</span>
-            <input type="number" min="1" inputMode="numeric" dir="ltr" value={form.specialPrice} onChange={(event) => setForm({ ...form, specialPrice: event.target.value })} className="input-base font-mono sm:max-w-xs" placeholder="ריק = מחיר נסיעה" data-testid="input-delivery-special" />
-            <span className="text-xs font-normal text-muted-foreground">ריק = מחיר נסיעה ל־4 מקומות מהמחירון.</span></label>
+          <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">🚖 ספיישל = מחיר נסיעה ל־4 מקומות מהמחירון, אוטומטית. אין צורך להזין.</p>
           <label className="grid gap-1.5 text-sm font-bold"><span>הערה ללקוח (לא חובה)</span>
             <input value={form.notes} maxLength={500} onChange={(event) => setForm({ ...form, notes: event.target.value })} className="input-base" placeholder="למשל: לא כולל קומות" data-testid="input-delivery-notes" /></label>
           <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} /> פעיל — הבוט עונה עם המחירים</label>
@@ -154,7 +151,7 @@ export default function DeliveriesPage() {
                   <td className="px-4 py-2"><strong>{row.name}</strong>{row.sourceNote && <div className="text-xs text-muted-foreground">{row.sourceNote}</div>}</td>
                   <td className="px-4 py-2 font-mono">{money(row.envelopePrice)}</td>
                   <td className="px-4 py-2 font-mono">{money(row.trunkPrice)}</td>
-                  <td className="px-4 py-2 font-mono">{row.fixedSpecialPrice ? money(row.fixedSpecialPrice) : row.specialPrice ? <span title="מחיר נסיעה">{money(row.specialPrice)} <span className="text-xs text-muted-foreground">(נסיעה)</span></span> : '—'}</td>
+                  <td className="px-4 py-2 font-mono">{row.specialPrice ? <span title="מחיר נסיעה">{money(row.specialPrice)} <span className="text-xs text-muted-foreground">(נסיעה)</span></span> : <span className="text-xs text-muted-foreground">אין במחירון</span>}</td>
                   <td className="px-4 py-2"><div className="flex justify-end gap-1">
                     <button type="button" onClick={() => approve(row)} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50" aria-label={`אישור ${row.name}`} data-testid={`button-approve-delivery-${row.id}`}><CheckCircle2 className="size-4" /> אישור</button>
                     <button type="button" onClick={() => startEdit(row)} className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-primary" aria-label={`עריכת ${row.name}`}><Pencil className="size-4" /></button>
@@ -191,7 +188,7 @@ export default function DeliveriesPage() {
                   <td className="px-4 py-3"><strong>{row.name}</strong>{row.aliases.length > 0 && <div className="text-xs text-muted-foreground">{row.aliases.join(' · ')}</div>}{row.notes && <div className="text-xs text-muted-foreground">📝 {row.notes}</div>}</td>
                   <td className="px-4 py-3 font-mono">{money(row.envelopePrice)}</td>
                   <td className="px-4 py-3 font-mono">{money(row.trunkPrice)}</td>
-                  <td className="px-4 py-3 font-mono" title={row.fixedSpecialPrice ? 'ספיישל קבוע' : 'מחיר נסיעה ל־4 מקומות מהמחירון'}>{row.specialPrice ? <>{money(row.specialPrice)}{!row.fixedSpecialPrice && <span className="text-xs text-muted-foreground"> (נסיעה)</span>}</> : <span className="text-xs text-muted-foreground">אין במחירון</span>}</td>
+                  <td className="px-4 py-3 font-mono" title="מחיר נסיעה ל־4 מקומות מהמחירון">{row.specialPrice ? <>{money(row.specialPrice)}<span className="text-xs text-muted-foreground"> (נסיעה)</span></> : <span className="text-xs text-muted-foreground">אין במחירון</span>}</td>
                   <td className="px-4 py-3"><div className="flex justify-end gap-1">
                     <button type="button" onClick={() => startEdit(row)} className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-primary" aria-label={`עריכת ${row.name}`}><Pencil className="size-4" /></button>
                     <button type="button" onClick={() => deleteRow(row)} disabled={busy} className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-destructive disabled:opacity-50" aria-label={`מחיקת ${row.name}`}><Trash2 className="size-4" /></button>

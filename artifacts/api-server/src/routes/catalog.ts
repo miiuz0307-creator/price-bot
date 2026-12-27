@@ -304,7 +304,7 @@ async function deliveryDto(row: PriceBotDelivery, products?: (typeof priceBotPro
     id: row.id, name: row.name, aliases: row.aliases,
     envelopePrice: row.envelopePrice ?? null, trunkPrice: row.trunkPrice ?? null,
     fixedSpecialPrice: row.specialPrice ?? null,
-    specialPrice: row.specialPrice ?? ridePriceFor(row.name, catalog),
+    specialPrice: ridePriceFor(row.name, catalog),
     notes: row.notes, active: row.active, pending: row.pending, sourceNote: row.sourceNote,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -322,7 +322,8 @@ function parseDelivery(body: unknown) {
   };
   const envelopePrice = price(value.envelopePrice);
   const trunkPrice = price(value.trunkPrice);
-  const specialPrice = price(value.fixedSpecialPrice);
+  // The special is the ride price; a typed special price is no longer used.
+  const specialPrice = null;
   if (name.length < 3 || [envelopePrice, trunkPrice, specialPrice].some((item) => Number.isNaN(item))) return null;
   return {
     name, aliases: [...new Set(aliases)], envelopePrice, trunkPrice, specialPrice,
