@@ -75,6 +75,7 @@ import { drivingDistanceKm, drivingRouteDetails, draftFromCatalog, formatCatalog
 import { formatBillingCalculation, parseBillingAmount } from "../services/billing-calculator";
 import { logger } from "../lib/logger";
 import { buildRouteDraft } from "../services/route-draft";
+import { catalogPlaceNames } from "../bot/engine";
 import { priceBotDeliveries, type PriceBotDelivery } from "@workspace/db";
 import { findDeliveryPrices } from "../services/deliveries";
 import { formatSurgePrice, isSurgeAboveCatalog, isSurgeActiveAt, matchSurgeProduct, matchesSurgeDirection, parseSurgeQuotes, sortSurgeOffers, surgeDirectionKey, surgeEffectiveExpiry, surgeLifetimeMs } from "../services/surge-pricing";
@@ -327,9 +328,30 @@ router.get("/deliveries", async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+/**
+ * "בב ים" or "בב ⇔ ים" → "בני ברק ⇔ ירושלים": shortcuts (built-in and the manager's own)
+ * become full place names, as in the catalog; what was typed is kept as an alias.
+ */
+async function expandDeliveryRoute<T extends { name: string; aliases: string[] }>(data: T): Promise<T> {
+  const [products, abbreviations] = await Promise.all([
+    db.select().from(priceBotProducts),
+    db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
+  ]);
+  const typed = data.name;
+  const parts = typed.includes("⇔") ? typed.split("⇔").map((part) => part.trim())
+    : (() => { const route = parseUnlistedRoute(typed, catalogPlaceNames(products, abbreviations)); return route ? [route.origin, route.destination] : null; })();
+  if (!parts || parts.length !== 2 || !parts.every(Boolean)) return data;
+  const [origin, destination] = parts.map((part) => expandPlaceName(part, abbreviations) || part);
+  const name = `${origin} ⇔ ${destination}`;
+  const typedAlias = typed.replace(/\s*⇔\s*/gu, " ").trim();
+  const aliases = [...new Set([...data.aliases, ...(name !== typed ? [typedAlias] : [])])].filter((alias) => alias && alias !== name);
+  return { ...data, name, aliases };
+}
+
 router.post("/deliveries", requirePermission("catalog.edit"), async (req, res, next) => {
   try {
-    const data = parseDelivery(req.body);
+    const parsed = parseDelivery(req.body);
+    const data = parsed && await expandDeliveryRoute(parsed);
     if (!data) { res.status(400).json({ error: "הזינו שם מסלול ומחירים תקינים." }); return; }
     const [row] = await db.insert(priceBotDeliveries).values(data).returning();
     void audit(req, "delivery.create", { type: "delivery", id: row.id }, { label: row.name, envelope: row.envelopePrice, trunk: row.trunkPrice });
@@ -341,7 +363,8 @@ router.post("/deliveries", requirePermission("catalog.edit"), async (req, res, n
 router.patch("/deliveries/:id", requirePermission("catalog.edit"), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const data = parseDelivery(req.body);
+    const parsed = parseDelivery(req.body);
+    const data = parsed && await expandDeliveryRoute(parsed);
     if (!Number.isInteger(id) || !data) { res.status(400).json({ error: "הזינו שם מסלול ומחירים תקינים." }); return; }
     const [row] = await db.update(priceBotDeliveries).set({ ...data, updatedAt: new Date() }).where(eq(priceBotDeliveries.id, id)).returning();
     if (!row) { res.status(404).json({ error: "המשלוח לא נמצא." }); return; }

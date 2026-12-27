@@ -46,7 +46,7 @@ export default function DeliveriesPage() {
       active: form.active,
     };
     if (data.name.length < 3 || [data.envelopePrice, data.trunkPrice].some((value) => value !== null && !(value > 0))) {
-      setError('מלאו שם מסלול (למשל בני ברק ⇔ ירושלים) ומחירים במספרים.');
+      setError('מלאו מסלול (למשל בב ים) ומחירים במספרים.');
       return;
     }
     setError(null);
@@ -89,7 +89,8 @@ export default function DeliveriesPage() {
         <form onSubmit={save} className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm font-bold"><span>מסלול</span>
-              <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="input-base" placeholder="בני ברק ⇔ ירושלים" data-testid="input-delivery-name" /></label>
+              <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="input-base" placeholder="בב ים" data-testid="input-delivery-name" />
+              <span className="text-xs font-normal text-muted-foreground">אפשר בקיצורים — "בב ים" יישמר כ"בני ברק ⇔ ירושלים".</span></label>
             <label className="grid gap-1.5 text-sm font-bold"><span>כינויים (מופרדים בפסיק, לא חובה)</span>
               <input value={form.aliases} onChange={(event) => setForm({ ...form, aliases: event.target.value })} className="input-base" placeholder="בב ים, ים בב" data-testid="input-delivery-aliases" /></label>
           </div>
