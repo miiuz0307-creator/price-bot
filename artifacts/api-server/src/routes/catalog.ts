@@ -290,21 +290,40 @@ router.delete("/abbreviations/:id", requirePermission("catalog.edit"), async (re
 
 // --- Delivery prices ("מ משלוח בב ים") ---------------------------------------------
 
-/** The ride price (4 seats) of a delivery route, from catalog rows loaded once for the whole list. */
-function ridePriceFor(name: string, products: (typeof priceBotProducts.$inferSelect)[]) {
-  const result = findClosestProduct(products, name, false);
-  const ride = result?.kind === "match" && !result.corrected ? result.product : null;
-  const price = ride ? Number(ride.priceMatrix?.[0] ?? ride.price) : 0;
-  return price > 0 ? price : null;
+type RideIndex = Map<string, number>;
+
+/**
+ * Ride price (4 seats) per route name variant, built once per request: a delivery route
+ * looks up its special by exact name (either direction) — no fuzzy search per row, which
+ * took minutes for ~1,500 routes and blocked the bot meanwhile.
+ */
+function buildRideIndex(products: (typeof priceBotProducts.$inferSelect)[]): RideIndex {
+  const index: RideIndex = new Map();
+  for (const product of products) {
+    const price = Number(product.priceMatrix?.[0] ?? product.price);
+    if (!(price > 0)) continue;
+    for (const variant of [product.name, ...product.aliases].flatMap((value) => normalizedSearchVariants(value))) {
+      if (!index.has(variant)) index.set(variant, price);
+    }
+  }
+  return index;
 }
 
-async function deliveryDto(row: PriceBotDelivery, products?: (typeof priceBotProducts.$inferSelect)[]) {
-  const catalog = products ?? (await db.select().from(priceBotProducts)).filter((product) => product.active);
+function ridePriceFor(row: PriceBotDelivery, index: RideIndex) {
+  for (const variant of [row.name, ...row.aliases].flatMap((value) => normalizedSearchVariants(value))) {
+    const price = index.get(variant);
+    if (price) return price;
+  }
+  return null;
+}
+
+async function deliveryDto(row: PriceBotDelivery, index?: RideIndex) {
+  const rides = index ?? buildRideIndex((await db.select().from(priceBotProducts)).filter((product) => product.active));
   return {
     id: row.id, name: row.name, aliases: row.aliases,
     envelopePrice: row.envelopePrice ?? null, trunkPrice: row.trunkPrice ?? null,
     fixedSpecialPrice: row.specialPrice ?? null,
-    specialPrice: ridePriceFor(row.name, catalog),
+    specialPrice: ridePriceFor(row, rides),
     notes: row.notes, active: row.active, pending: row.pending, sourceNote: row.sourceNote,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -340,8 +359,8 @@ router.get("/deliveries", async (_req, res, next) => {
       db.select().from(priceBotDeliveries).orderBy(priceBotDeliveries.name),
       db.select().from(priceBotProducts),
     ]);
-    const catalog = products.filter((product) => product.active);
-    res.json(await Promise.all(rows.map((row) => deliveryDto(row, catalog))));
+    const index = buildRideIndex(products.filter((product) => product.active));
+    res.json(await Promise.all(rows.map((row) => deliveryDto(row, index))));
   } catch (error) { next(error); }
 });
 
