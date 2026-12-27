@@ -31,6 +31,8 @@ import type {
   AuthStatus,
   CurrentSession,
   DashboardSummary,
+  Delivery,
+  DeliveryInput,
   HealthStatus,
   InviteResult,
   ListAuditLogParams,
@@ -820,6 +822,297 @@ export const useDeleteAbbreviation = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getDeleteAbbreviationMutationOptions(options));
+    }
+
+export const getListDeliveriesUrl = () => {
+
+
+
+
+  return `/api/deliveries`
+}
+
+/**
+ * @summary List delivery prices per route
+ */
+export const listDeliveries = async ( options?: Parameters<typeof customFetch>[1]): Promise<Delivery[]> => {
+
+  return customFetch<Delivery[]>(getListDeliveriesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDeliveriesQueryKey = () => {
+    return [
+    `/api/deliveries`
+    ] as const;
+    }
+
+
+export const getListDeliveriesQueryOptions = <TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDeliveriesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDeliveries>>> = ({ signal }) => listDeliveries({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDeliveriesQueryResult = NonNullable<Awaited<ReturnType<typeof listDeliveries>>>
+export type ListDeliveriesQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List delivery prices per route
+ */
+
+export function useListDeliveries<TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDeliveriesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDeliveryUrl = () => {
+
+
+
+
+  return `/api/deliveries`
+}
+
+/**
+ * @summary Add delivery prices for a route
+ */
+export const createDelivery = async (deliveryInput: DeliveryInput, options?: Parameters<typeof customFetch>[1]): Promise<Delivery> => {
+
+  return customFetch<Delivery>(getCreateDeliveryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(deliveryInput)
+  }
+);}
+
+
+
+
+
+export const getCreateDeliveryMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDelivery>>, TError,{data: BodyType<DeliveryInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDelivery>>, TError,{data: BodyType<DeliveryInput>}, TContext> => {
+
+const mutationKey = ['createDelivery'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDelivery>>, {data: BodyType<DeliveryInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createDelivery(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof createDelivery>>>
+    export type CreateDeliveryMutationBody = BodyType<DeliveryInput>
+    export type CreateDeliveryMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Add delivery prices for a route
+ */
+export const useCreateDelivery = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDelivery>>, TError,{data: BodyType<DeliveryInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createDelivery>>,
+        TError,
+        {data: BodyType<DeliveryInput>},
+        TContext
+      > => {
+      return useMutation(getCreateDeliveryMutationOptions(options));
+    }
+
+export const getUpdateDeliveryUrl = (id: number,) => {
+
+
+
+
+  return `/api/deliveries/${id}`
+}
+
+/**
+ * @summary Edit delivery prices of a route
+ */
+export const updateDelivery = async (id: number,
+    deliveryInput: DeliveryInput, options?: Parameters<typeof customFetch>[1]): Promise<Delivery> => {
+
+  return customFetch<Delivery>(getUpdateDeliveryUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(deliveryInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateDeliveryMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDelivery>>, TError,{id: number;data: BodyType<DeliveryInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDelivery>>, TError,{id: number;data: BodyType<DeliveryInput>}, TContext> => {
+
+const mutationKey = ['updateDelivery'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDelivery>>, {id: number;data: BodyType<DeliveryInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDelivery(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof updateDelivery>>>
+    export type UpdateDeliveryMutationBody = BodyType<DeliveryInput>
+    export type UpdateDeliveryMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Edit delivery prices of a route
+ */
+export const useUpdateDelivery = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDelivery>>, TError,{id: number;data: BodyType<DeliveryInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDelivery>>,
+        TError,
+        {id: number;data: BodyType<DeliveryInput>},
+        TContext
+      > => {
+      return useMutation(getUpdateDeliveryMutationOptions(options));
+    }
+
+export const getDeleteDeliveryUrl = (id: number,) => {
+
+
+
+
+  return `/api/deliveries/${id}`
+}
+
+/**
+ * @summary Remove delivery prices of a route
+ */
+export const deleteDelivery = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteDeliveryUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteDeliveryMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDelivery>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteDelivery>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteDelivery'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteDelivery>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteDelivery(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof deleteDelivery>>>
+
+    export type DeleteDeliveryMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Remove delivery prices of a route
+ */
+export const useDeleteDelivery = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDelivery>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteDelivery>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteDeliveryMutationOptions(options));
     }
 
 export const getGetSurgeStatusUrl = () => {

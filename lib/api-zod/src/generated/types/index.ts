@@ -19,6 +19,8 @@ export * from './auditEntryDetails';
 export * from './authStatus';
 export * from './currentSession';
 export * from './dashboardSummary';
+export * from './delivery';
+export * from './deliveryInput';
 export * from './healthStatus';
 export * from './inviteResult';
 export * from './listAuditLogParams';

@@ -289,6 +289,95 @@ export const DeleteAbbreviationResponse = zod.void()
 
 
 /**
+ * @summary List delivery prices per route
+ */
+export const ListDeliveriesResponseItem = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "aliases": zod.array(zod.string()),
+  "envelopePrice": zod.number().nullable(),
+  "trunkPrice": zod.number().nullable(),
+  "specialPrice": zod.number().nullable(),
+  "notes": zod.string(),
+  "active": zod.boolean(),
+  "updatedAt": zod.string()
+})
+export const ListDeliveriesResponse = zod.array(ListDeliveriesResponseItem)
+
+
+/**
+ * @summary Add delivery prices for a route
+ */
+export const createDeliveryBodyNameMin = 3;
+
+
+
+export const CreateDeliveryBody = zod.object({
+  "name": zod.string().min(createDeliveryBodyNameMin),
+  "aliases": zod.array(zod.string()).optional(),
+  "envelopePrice": zod.number().nullish(),
+  "trunkPrice": zod.number().nullish(),
+  "notes": zod.string().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const CreateDeliveryResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "aliases": zod.array(zod.string()),
+  "envelopePrice": zod.number().nullable(),
+  "trunkPrice": zod.number().nullable(),
+  "specialPrice": zod.number().nullable(),
+  "notes": zod.string(),
+  "active": zod.boolean(),
+  "updatedAt": zod.string()
+})
+
+
+/**
+ * @summary Edit delivery prices of a route
+ */
+export const UpdateDeliveryParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const updateDeliveryBodyNameMin = 3;
+
+
+
+export const UpdateDeliveryBody = zod.object({
+  "name": zod.string().min(updateDeliveryBodyNameMin),
+  "aliases": zod.array(zod.string()).optional(),
+  "envelopePrice": zod.number().nullish(),
+  "trunkPrice": zod.number().nullish(),
+  "notes": zod.string().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const UpdateDeliveryResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "aliases": zod.array(zod.string()),
+  "envelopePrice": zod.number().nullable(),
+  "trunkPrice": zod.number().nullable(),
+  "specialPrice": zod.number().nullable(),
+  "notes": zod.string(),
+  "active": zod.boolean(),
+  "updatedAt": zod.string()
+})
+
+
+/**
+ * @summary Remove delivery prices of a route
+ */
+export const DeleteDeliveryParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeleteDeliveryResponse = zod.void()
+
+
+/**
  * @summary Get live peak-time monitoring state and temporary prices
  */
 export const GetSurgeStatusResponse = zod.object({

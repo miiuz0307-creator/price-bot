@@ -50,6 +50,33 @@ export interface Abbreviation {
   updatedAt: string;
 }
 
+export interface Delivery {
+  id: number;
+  name: string;
+  aliases: string[];
+  /** @nullable */
+  envelopePrice: number | null;
+  /** @nullable */
+  trunkPrice: number | null;
+  /** @nullable */
+  specialPrice: number | null;
+  notes: string;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface DeliveryInput {
+  /** @minLength 3 */
+  name: string;
+  aliases?: string[];
+  /** @nullable */
+  envelopePrice?: number | null;
+  /** @nullable */
+  trunkPrice?: number | null;
+  notes?: string;
+  active?: boolean;
+}
+
 export interface AbbreviationInput {
   /**
      * @minLength 2
