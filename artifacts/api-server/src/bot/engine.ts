@@ -90,7 +90,7 @@ import { normalizeCurrency, productDto, adminDto, targetDto, lookupRequestDto } 
 import { audit } from "../services/audit";
 import { buildRouteDraft } from "../services/route-draft";
 import { parsePriceMessage } from "../services/pasted-price";
-import { findDeliveryPrices, formatDeliveryResponse } from "../services/deliveries";
+import { findDeliveryPrices, formatDeliveryResponse, recordDeliveryRequest } from "../services/deliveries";
 import { stripProductLinks } from "../lib/strip-links";
 import { primaryOwnerPhone, primaryOwnerLabel, ownerBootstrapAllowed, getOrCreateOwnerAdmin } from "../services/owner";
 
@@ -380,6 +380,10 @@ export async function processPriceBotMessage({
       matched = true;
     } else {
       const prices = await findDeliveryPrices(query);
+      // No delivery price yet: show the request on the deliveries page for the manager.
+      if (!prices.envelope && !prices.trunk) {
+        void recordDeliveryRequest(query, from).catch((error) => logger.warn({ err: error }, "Could not record delivery request"));
+      }
       if (prices.name && (prices.envelope || prices.trunk || prices.special)) {
         matched = true;
         responseText = formatDeliveryResponse(prices, header, credit);

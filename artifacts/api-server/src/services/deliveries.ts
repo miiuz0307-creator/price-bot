@@ -1,6 +1,9 @@
 import { db, priceBotAbbreviations, priceBotDeliveries, priceBotProducts, type PriceBotDelivery } from "@workspace/db";
 import { findClosestProduct } from "../bot/search";
-import { expandCustomAbbreviations, normalizedSearchVariants } from "./catalog-search";
+import { expandCustomAbbreviations, expandPlaceName, normalizedSearchVariants } from "./catalog-search";
+import { parseUnlistedRoute } from "./route-estimate";
+import { catalogPlaceNames } from "../bot/engine";
+import { eq } from "drizzle-orm";
 
 /** The delivery categories, in the order the bot shows them. */
 export const deliveryCategories = [
@@ -68,4 +71,36 @@ export function formatDeliveryResponse(prices: Awaited<ReturnType<typeof findDel
     prices.notes ? `📝 ${prices.notes}` : null,
     credit ? `\n${credit}` : null,
   ].filter((line) => line !== null).join("\n").replace(/\n{3,}/gu, "\n\n").trim();
+}
+
+/**
+ * Someone asked the bot for a delivery price the list does not have: the route waits on the
+ * deliveries page ("ממתינים לאישור") with how many times it was asked, so the manager can
+ * fill in the prices and press ✓. Asking again only updates the counter.
+ */
+export async function recordDeliveryRequest(query: string, from: string) {
+  const [deliveries, products, abbreviations] = await Promise.all([
+    db.select().from(priceBotDeliveries),
+    db.select().from(priceBotProducts),
+    db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
+  ]);
+  const route = parseUnlistedRoute(query, catalogPlaceNames(products, abbreviations));
+  const name = route
+    ? `${expandPlaceName(route.origin, abbreviations) || route.origin} ⇔ ${expandPlaceName(route.destination, abbreviations) || route.destination}`
+    : expandCustomAbbreviations(query, abbreviations).trim();
+  if (name.length < 3) return;
+  const variants = [...normalizedSearchVariants(name), ...normalizedSearchVariants(expandCustomAbbreviations(query, abbreviations))];
+  const existing = deliveries.find((row) => sameRoute(row, variants));
+  const when = new Date().toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short" });
+  if (existing) {
+    if (!existing.pending) return;
+    const count = Number(existing.sourceNote.match(/ביקשו בבוט (\d+)/u)?.[1] ?? 0) + 1;
+    if (!/ביקשו בבוט/u.test(existing.sourceNote) && existing.sourceNote) return; // uploaded from a list: keep its note
+    await db.update(priceBotDeliveries).set({ sourceNote: `ביקשו בבוט ${count} פעמים · אחרון ${when} (${from})` }).where(eq(priceBotDeliveries.id, existing.id));
+    return;
+  }
+  await db.insert(priceBotDeliveries).values({
+    name, aliases: query.trim() !== name ? [query.trim()] : [], envelopePrice: null, trunkPrice: null, specialPrice: null,
+    notes: "", active: true, pending: true, sourceNote: `ביקשו בבוט 1 פעמים · אחרון ${when} (${from})`,
+  });
 }

@@ -142,7 +142,7 @@ export default function DeliveriesPage() {
 
       {pending.length > 0 && <section className="mb-7 rounded-2xl border border-primary/40 bg-secondary/40 p-4 shadow-sm sm:p-5" data-testid="list-deliveries-pending">
         <h2 className="text-lg font-extrabold">ממתינים לאישור שלך ({pending.length})</h2>
-        <p className="mb-4 mt-1 text-xs text-muted-foreground">מסלולים שהועלו מרשימה. הבוט עוד לא עונה איתם. לחצו ✓ על מסלול שהמחיר שלו נכון, ✏️ כדי לתקן לפני האישור, או 🗑 כדי לוותר.</p>
+        <p className="mb-4 mt-1 text-xs text-muted-foreground">מסלולים שהועלו מרשימה, ומסלולים שמישהו ביקש בבוט ואין להם מחיר משלוח. הבוט עוד לא עונה איתם. לחצו ✓ על מסלול שהמחיר שלו נכון, ✏️ כדי לתקן לפני האישור, או 🗑 כדי לוותר.</p>
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-secondary/60 text-xs text-muted-foreground"><tr>
