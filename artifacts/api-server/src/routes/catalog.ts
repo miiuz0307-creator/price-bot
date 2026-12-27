@@ -75,6 +75,8 @@ import { drivingDistanceKm, drivingRouteDetails, draftFromCatalog, formatCatalog
 import { formatBillingCalculation, parseBillingAmount } from "../services/billing-calculator";
 import { logger } from "../lib/logger";
 import { buildRouteDraft } from "../services/route-draft";
+import { priceBotDeliveries, type PriceBotDelivery } from "@workspace/db";
+import { findDeliveryPrices } from "../services/deliveries";
 import { formatSurgePrice, isSurgeAboveCatalog, isSurgeActiveAt, matchSurgeProduct, matchesSurgeDirection, parseSurgeQuotes, sortSurgeOffers, surgeDirectionKey, surgeEffectiveExpiry, surgeLifetimeMs } from "../services/surge-pricing";
 
 import { sessionCookieName, sessionLifetimeMs, scrypt, hashCode, verifyCode, validCode, loginKeys, loginRetryAfterSeconds, recordLoginFailure, rejectIfLoginBlocked, loginFailures, sendSession, endCurrentSession, revokeAllSessions, requireAdmin, requireOwner, requirePermission, hasPermission, effectivePermissions, isPermission, allPermissions, workspaceId, type Permission, type AuthAdmin } from "../auth/admin-auth";
@@ -282,6 +284,80 @@ router.delete("/abbreviations/:id", requirePermission("catalog.edit"), async (re
     const [row] = await db.delete(priceBotAbbreviations).where(eq(priceBotAbbreviations.id, id)).returning();
     if (!row) { res.status(404).json({ error: "הקיצור לא נמצא." }); return; }
     void audit(req, "abbreviation.delete", { type: "abbreviation", id }, { label: `${row.shortcut} → ${row.expansion}` });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+// --- Delivery prices ("מ משלוח בב ים") ---------------------------------------------
+
+async function deliveryDto(row: PriceBotDelivery) {
+  const prices = await findDeliveryPrices(row.name).catch(() => null);
+  return {
+    id: row.id, name: row.name, aliases: row.aliases,
+    envelopePrice: row.envelopePrice ?? null, trunkPrice: row.trunkPrice ?? null,
+    specialPrice: prices?.special ?? null,
+    notes: row.notes, active: row.active, updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function parseDelivery(body: unknown) {
+  const value = (body ?? {}) as Record<string, unknown>;
+  const name = String(value.name ?? "").replace(/\s*(?:<=>|<->|↔|⟷)\s*/gu, " ⇔ ").trim().slice(0, 120);
+  const aliases = (Array.isArray(value.aliases) ? value.aliases : String(value.aliases ?? "").split(","))
+    .map((alias) => String(alias).trim()).filter(Boolean).slice(0, 30);
+  const price = (input: unknown) => {
+    if (input === null || input === undefined || input === "") return null;
+    const number = Math.round(Number(input));
+    return Number.isFinite(number) && number > 0 && number < 100_000 ? number : Number.NaN;
+  };
+  const envelopePrice = price(value.envelopePrice);
+  const trunkPrice = price(value.trunkPrice);
+  if (name.length < 3 || Number.isNaN(envelopePrice) || Number.isNaN(trunkPrice)) return null;
+  return {
+    name, aliases: [...new Set(aliases)], envelopePrice, trunkPrice,
+    notes: String(value.notes ?? "").trim().slice(0, 500),
+    active: value.active === undefined ? true : Boolean(value.active),
+  };
+}
+
+router.get("/deliveries", async (_req, res, next) => {
+  try {
+    const rows = await db.select().from(priceBotDeliveries).orderBy(priceBotDeliveries.name);
+    res.json(await Promise.all(rows.map(deliveryDto)));
+  } catch (error) { next(error); }
+});
+
+router.post("/deliveries", requirePermission("catalog.edit"), async (req, res, next) => {
+  try {
+    const data = parseDelivery(req.body);
+    if (!data) { res.status(400).json({ error: "הזינו שם מסלול ומחירים תקינים." }); return; }
+    const [row] = await db.insert(priceBotDeliveries).values(data).returning();
+    void audit(req, "delivery.create", { type: "delivery", id: row.id }, { label: row.name, envelope: row.envelopePrice, trunk: row.trunkPrice });
+
+    res.status(201).json(await deliveryDto(row));
+  } catch (error) { next(error); }
+});
+
+router.patch("/deliveries/:id", requirePermission("catalog.edit"), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = parseDelivery(req.body);
+    if (!Number.isInteger(id) || !data) { res.status(400).json({ error: "הזינו שם מסלול ומחירים תקינים." }); return; }
+    const [row] = await db.update(priceBotDeliveries).set({ ...data, updatedAt: new Date() }).where(eq(priceBotDeliveries.id, id)).returning();
+    if (!row) { res.status(404).json({ error: "המשלוח לא נמצא." }); return; }
+    void audit(req, "delivery.update", { type: "delivery", id: row.id }, { label: row.name, envelope: row.envelopePrice, trunk: row.trunkPrice });
+
+    res.json(await deliveryDto(row));
+  } catch (error) { next(error); }
+});
+
+router.delete("/deliveries/:id", requirePermission("catalog.edit"), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const [row] = Number.isInteger(id) ? await db.delete(priceBotDeliveries).where(eq(priceBotDeliveries.id, id)).returning() : [];
+    if (!row) { res.status(404).json({ error: "המשלוח לא נמצא." }); return; }
+    void audit(req, "delivery.delete", { type: "delivery", id }, { label: row.name });
+
     res.status(204).end();
   } catch (error) { next(error); }
 });

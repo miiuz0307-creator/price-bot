@@ -3,7 +3,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 // Which cached API data each server "topic" covers (query keys start with the URL).
 const topicPrefixes: Record<string, string[]> = {
-  catalog: ['/api/products', '/api/abbreviations', '/api/dashboard'],
+  catalog: ['/api/products', '/api/abbreviations', '/api/deliveries', '/api/dashboard'],
   requests: ['/api/lookup-requests', '/api/dashboard'],
   targets: ['/api/targets'],
   surge: ['/api/surge'],

@@ -23,3 +23,4 @@ export * from "./price-bot-surge";
 export * from "./accounts";
 
 export * from "./price-bot-telegram";
+export * from "./price-bot-deliveries";

@@ -37,6 +37,7 @@ import {
   Wifi,
   X,
   Sparkles,
+  Package,
 } from 'lucide-react';
 import {
   getGetDashboardSummaryQueryKey,
@@ -93,6 +94,7 @@ import SurgePage from '@/pages/surge';
 import UsersPage from '@/pages/users';
 import ActivityPage from '@/pages/activity';
 import TelegramPage from '@/pages/telegram';
+import DeliveriesPage from '@/pages/deliveries';
 import { SessionProvider, useCan, useSessionAdmin } from '@/lib/session';
 import { LiveSync } from '@/lib/live';
 import { useTheme } from '@/lib/theme';
@@ -118,6 +120,7 @@ const navItems = [
   { href: '/', label: 'סקירה', icon: LayoutDashboard },
   { href: '/products', label: 'מחירון', icon: ShoppingBag },
   { href: '/abbreviations', label: 'קיצורים', icon: Pencil },
+  { href: '/deliveries', label: 'משלוחים', icon: Package },
   { href: '/surge', label: 'זמני עומס', icon: Flame },
   { href: '/targets', label: 'יעדים פעילים', icon: UsersRound },
   { href: '/admins', label: 'משתמשים והרשאות', icon: ShieldCheck },
@@ -777,7 +780,7 @@ function Router() {
   if (!session.data) return <LoginScreen bootstrap={Boolean(status.data?.ownerSetupRequired)} onSuccess={reset} />;
   const onLogout = () => logout.mutate(undefined, { onSettled: () => { client.clear(); void session.refetch(); } });
   const admin = session.data.admin;
-  return <ErrorBoundary><SessionProvider admin={admin}><LiveSync /><AppShell admin={admin} onLogout={onLogout}><Switch><Route path="/" component={Dashboard} /><Route path="/products" component={ProductsPage} /><Route path="/abbreviations" component={AbbreviationsPage} /><Route path="/surge" component={SurgePage} /><Route path="/targets" component={TargetsPage} /><Route path="/admins" component={UsersPage} /><Route path="/activity" component={ActivityPage} /><Route path="/telegram" component={TelegramPage} /><Route path="/settings" component={SettingsPage} /><Route component={NotFound} /></Switch></AppShell></SessionProvider></ErrorBoundary>;
+  return <ErrorBoundary><SessionProvider admin={admin}><LiveSync /><AppShell admin={admin} onLogout={onLogout}><Switch><Route path="/" component={Dashboard} /><Route path="/products" component={ProductsPage} /><Route path="/abbreviations" component={AbbreviationsPage} /><Route path="/deliveries" component={DeliveriesPage} /><Route path="/surge" component={SurgePage} /><Route path="/targets" component={TargetsPage} /><Route path="/admins" component={UsersPage} /><Route path="/activity" component={ActivityPage} /><Route path="/telegram" component={TelegramPage} /><Route path="/settings" component={SettingsPage} /><Route component={NotFound} /></Switch></AppShell></SessionProvider></ErrorBoundary>;
 }
 
 function App() {

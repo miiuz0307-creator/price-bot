@@ -215,6 +215,21 @@ CREATE TABLE IF NOT EXISTS price_bot_telegram_users (
 );
 `,
   },
+  {
+    id: "0005_deliveries",
+    sql: `
+CREATE TABLE IF NOT EXISTS price_bot_deliveries (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  aliases text[] NOT NULL DEFAULT '{}',
+  envelope_price integer,
+  trunk_price integer,
+  notes text NOT NULL DEFAULT '',
+  active boolean NOT NULL DEFAULT true,
+  updated_at timestamp with time zone NOT NULL DEFAULT now()
+);
+`,
+  },
 ];
 
 /** Applies pending migrations once, under an advisory lock (safe with several instances). */

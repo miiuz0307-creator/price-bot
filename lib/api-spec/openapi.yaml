@@ -14,6 +14,8 @@ tags:
     description: Price catalog operations
   - name: abbreviations
     description: Custom location shortcuts for price lookup
+  - name: deliveries
+    description: Delivery prices per route
   - name: surge
     description: Temporary group-sourced peak-time prices
   - name: admins
@@ -181,6 +183,66 @@ paths:
       operationId: deleteAbbreviation
       tags: [abbreviations]
       summary: Remove a location shortcut
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Deleted
+  /deliveries:
+    get:
+      operationId: listDeliveries
+      tags: [deliveries]
+      summary: List delivery prices per route
+      responses:
+        "200":
+          description: Delivery prices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Delivery"
+    post:
+      operationId: createDelivery
+      tags: [deliveries]
+      summary: Add delivery prices for a route
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delivery"
+  /deliveries/{id}:
+    patch:
+      operationId: updateDelivery
+      tags: [deliveries]
+      summary: Edit delivery prices of a route
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delivery"
+    delete:
+      operationId: deleteDelivery
+      tags: [deliveries]
+      summary: Remove delivery prices of a route
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -808,6 +870,33 @@ components:
         shortcut: { type: string }
         expansion: { type: string }
         updatedAt: { type: string }
+    Delivery:
+      type: object
+      required: [id, name, aliases, envelopePrice, trunkPrice, specialPrice, notes, active, updatedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        aliases:
+          type: array
+          items: { type: string }
+        envelopePrice: { type: ["number", "null"] }
+        trunkPrice: { type: ["number", "null"] }
+        specialPrice: { type: ["number", "null"] }
+        notes: { type: string }
+        active: { type: boolean }
+        updatedAt: { type: string }
+    DeliveryInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 3 }
+        aliases:
+          type: array
+          items: { type: string }
+        envelopePrice: { type: ["number", "null"] }
+        trunkPrice: { type: ["number", "null"] }
+        notes: { type: string }
+        active: { type: boolean }
     AbbreviationInput:
       type: object
       required: [shortcut, expansion]

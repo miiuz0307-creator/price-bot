@@ -52,7 +52,7 @@ export const liveStream: RequestHandler = (req: Request, res: Response) => {
 
 /** Which data a successful change (POST/PATCH/PUT/DELETE) under /api affects. */
 export function topicsForChange(path: string): LiveTopic[] {
-  if (/^\/(products|abbreviations)\b/.test(path)) return ["catalog"];
+  if (/^\/(products|abbreviations|deliveries)\b/.test(path)) return ["catalog"];
   if (/^\/lookup-requests\b/.test(path)) return ["requests", "catalog"];
   if (/^\/webhooks\/whatsapp\b/.test(path)) return ["requests", "catalog"];
   if (/^\/targets\b/.test(path)) return ["targets"];

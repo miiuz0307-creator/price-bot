@@ -90,6 +90,7 @@ import { normalizeCurrency, productDto, adminDto, targetDto, lookupRequestDto } 
 import { audit } from "../services/audit";
 import { buildRouteDraft } from "../services/route-draft";
 import { parsePriceMessage } from "../services/pasted-price";
+import { findDeliveryPrices, formatDeliveryResponse } from "../services/deliveries";
 import { stripProductLinks } from "../lib/strip-links";
 import { primaryOwnerPhone, primaryOwnerLabel, ownerBootstrapAllowed, getOrCreateOwnerAdmin } from "../services/owner";
 
@@ -158,6 +159,7 @@ async function addRouteFromNotificationReply(adminId: number, from: string, body
   if (pasted) return saveRouteFromPriceMessage(adminId, from, pasted);
   const numbers = [Number(shortPrices![1]), ...(shortPrices![2] ? [Number(shortPrices![2])] : [])];
   const routeLine = quoted.split("\n").find((line) => line.startsWith("מסלול:"))?.replace(/^מסלול:\s*/u, "").replace(/^מ\s+/u, "").trim() ?? "";
+  if (/^משלוח/u.test(routeLine)) return "זו בקשת מחיר משלוח — מחירי משלוחים מוסיפים באתר הניהול, בעמוד \"משלוחים\".";
   const [products, abbreviations] = await Promise.all([
     db.select().from(priceBotProducts),
     db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
@@ -370,6 +372,21 @@ export async function processPriceBotMessage({
   } else if (/^מ\s+תוספות$/u.test(message)) {
     matched = true;
     responseText = formatExtrasResponse(header, credit);
+  } else if (/^מ\s+משלוח(?:ים)?(?:\s|$)/u.test(message)) {
+    // "מ משלוח בב ים": the delivery price list of the route (bag, trunk, special = ride price).
+    const query = message.replace(/^מ\s+משלוח(?:ים)?/u, "").trim();
+    if (!query) {
+      responseText = "למחיר משלוח שלח/י: מ משלוח [מוצא] [יעד] — למשל: מ משלוח בב ים";
+      matched = true;
+    } else {
+      const prices = await findDeliveryPrices(query);
+      if (prices.name && (prices.envelope || prices.trunk || prices.special)) {
+        matched = true;
+        responseText = formatDeliveryResponse(prices, header, credit);
+      } else {
+        responseText = `📦 לא מצאתי מחיר משלוח ל"${query}". הבקשה הועברה לטיפול.`;
+      }
+    }
   } else if (message.startsWith("מ")) {
     const query = message.slice(1).trim();
     if (!query) {
