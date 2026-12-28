@@ -105,3 +105,19 @@ export async function recordDeliveryRequest(query: string, from: string) {
     notes: "", active: true, pending: true, sourceNote: `ביקשו בבוט 1 פעמים · אחרון ${when} (${from})`,
   });
 }
+
+/** Save delivery prices for a route from a manager's WhatsApp reply: add or update, approved. */
+export async function saveDeliveryPrices(query: string, envelopePrice: number, trunkPrice: number | null) {
+  await recordDeliveryRequest(query, "");
+  const [deliveries, abbreviations] = await Promise.all([
+    db.select().from(priceBotDeliveries),
+    db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
+  ]);
+  const variants = normalizedSearchVariants(expandCustomAbbreviations(query, abbreviations));
+  const row = deliveries.find((delivery) => sameRoute(delivery, variants));
+  if (!row) return null;
+  const [saved] = await db.update(priceBotDeliveries)
+    .set({ envelopePrice, trunkPrice: trunkPrice ?? row.trunkPrice, pending: false, active: true, updatedAt: new Date() })
+    .where(eq(priceBotDeliveries.id, row.id)).returning();
+  return saved;
+}

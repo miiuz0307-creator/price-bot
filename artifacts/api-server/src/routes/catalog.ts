@@ -74,7 +74,7 @@ import { expandCustomAbbreviations, expandPlaceName, isBuiltInAbbreviation, norm
 import { drivingDistanceKm, drivingRouteDetails, draftFromCatalog, formatCatalogDistance, formatCatalogDuration, estimateReferenceRoute, estimatedPriceMatrix, estimatedWaitTime, formatRouteEstimate, isIntraCityRoute, parseUnlistedRoute, requiresManualCatalogPrice, resolveRouteAddresses } from "../services/route-estimate";
 import { formatBillingCalculation, parseBillingAmount } from "../services/billing-calculator";
 import { logger } from "../lib/logger";
-import { buildRouteDraft } from "../services/route-draft";
+import { buildRouteDraft, completeRouteFields } from "../services/route-draft";
 import { catalogPlaceNames } from "../bot/engine";
 import { priceBotDeliveries, type PriceBotDelivery } from "@workspace/db";
 import { formatSurgePrice, isSurgeAboveCatalog, isSurgeActiveAt, matchSurgeProduct, matchesSurgeDirection, parseSurgeQuotes, sortSurgeOffers, surgeDirectionKey, surgeEffectiveExpiry, surgeLifetimeMs } from "../services/surge-pricing";
@@ -143,18 +143,23 @@ router.post("/products/draft", requirePermission("catalog.edit"), async (req, re
 router.post("/products", requirePermission("catalog.edit"), async (req, res, next) => {
   try {
     const data = stripProductLinks(CreateProductBody.parse(req.body));
+    // Fill in what was left empty (full route name, other vehicle prices, km, time, level, wait).
+    const completed = await completeRouteFields({
+      name: data.name, aliases: data.aliases ?? [], priceMatrix: data.priceMatrix ?? [data.price],
+      distance: data.distance ?? "", duration: data.duration ?? "", level: data.level ?? "", waitTime: data.waitTime ?? "",
+    });
     const [row] = await db
       .insert(priceBotProducts)
       .values({
-        name: data.name,
+        name: completed.name,
         price: String(data.price),
         currency: normalizeCurrency(data.currency),
-        aliases: data.aliases ?? [data.name],
-        distance: data.distance ?? "",
-        duration: data.duration ?? "",
-        level: data.level ?? "",
-        priceMatrix: data.priceMatrix ?? [data.price],
-        waitTime: data.waitTime ?? "",
+        aliases: completed.aliases.length ? completed.aliases : [completed.name],
+        distance: completed.distance,
+        duration: completed.duration,
+        level: completed.level,
+        priceMatrix: completed.priceMatrix,
+        waitTime: completed.waitTime,
         active: data.active ?? true,
         subtitle: data.subtitle?.trim() ?? "",
         notes: data.notes?.trim() ?? "",
@@ -177,18 +182,26 @@ router.patch("/products/:id", requirePermission("catalog.edit"), async (req, res
       res.status(404).json({ error: "המחיר לא נמצא" });
       return;
     }
+    // Fill in empty details only when the route itself was edited (not e.g. a quick on/off).
+    const edited = ["name", "price", "priceMatrix", "distance", "duration", "level", "waitTime"].some((key) => key in data);
+    const merged = {
+      name: data.name ?? current.name, aliases: data.aliases ?? current.aliases, priceMatrix: data.priceMatrix ?? current.priceMatrix,
+      distance: data.distance ?? current.distance, duration: data.duration ?? current.duration,
+      level: data.level ?? current.level, waitTime: data.waitTime ?? current.waitTime,
+    };
+    const completed = edited ? await completeRouteFields(merged) : merged;
     const [row] = await db
       .update(priceBotProducts)
       .set({
-        name: data.name ?? current.name,
+        name: completed.name,
         price: data.price === undefined ? current.price : String(data.price),
         currency: normalizeCurrency(data.currency ?? current.currency),
-        aliases: data.aliases ?? current.aliases,
-        distance: data.distance ?? current.distance,
-        duration: data.duration ?? current.duration,
-        level: data.level ?? current.level,
-        priceMatrix: data.priceMatrix ?? current.priceMatrix,
-        waitTime: data.waitTime ?? current.waitTime,
+        aliases: completed.aliases,
+        distance: completed.distance,
+        duration: completed.duration,
+        level: completed.level,
+        priceMatrix: completed.priceMatrix,
+        waitTime: completed.waitTime,
         active: data.active ?? current.active,
         subtitle: data.subtitle === undefined ? current.subtitle : data.subtitle.trim(),
         notes: data.notes === undefined ? current.notes : data.notes.trim(),

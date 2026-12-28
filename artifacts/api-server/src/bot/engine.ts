@@ -90,7 +90,7 @@ import { normalizeCurrency, productDto, adminDto, targetDto, lookupRequestDto } 
 import { audit } from "../services/audit";
 import { buildRouteDraft } from "../services/route-draft";
 import { parsePriceMessage } from "../services/pasted-price";
-import { findDeliveryPrices, formatDeliveryResponse, recordDeliveryRequest } from "../services/deliveries";
+import { findDeliveryPrices, formatDeliveryResponse, recordDeliveryRequest, saveDeliveryPrices } from "../services/deliveries";
 import { stripProductLinks } from "../lib/strip-links";
 import { primaryOwnerPhone, primaryOwnerLabel, ownerBootstrapAllowed, getOrCreateOwnerAdmin } from "../services/owner";
 
@@ -122,6 +122,7 @@ export function catalogPlaceNames(
  * (before, every manager in the system received every workspace's alerts).
  */
 const noPriceNotificationTitle = "📍 *בקשת מחיר ללא מחיר במחירון*";
+const deliveryNotificationTitle = "📍 *בקשת מחיר משלוח ללא מחיר*";
 
 /**
  * Who gets "no price" notifications on WhatsApp: the workspace's managers, plus the
@@ -139,7 +140,8 @@ async function priceRequestRecipients(adminId: number) {
  * Returns the reply text, or null when the message is not such a reply.
  */
 async function addRouteFromNotificationReply(adminId: number, from: string, body: string, quoted: string | undefined) {
-  if (!quoted?.startsWith(noPriceNotificationTitle)) return null;
+  if (quoted?.includes(deliveryNotificationTitle)) return addDeliveryFromNotificationReply(adminId, from, body, quoted);
+  if (!quoted?.includes(noPriceNotificationTitle)) return null;
   // Either a whole price message (pasted or forwarded, with ₪ prices) or only the
   // price(s): "120" / "120 220". Anything else — km, minutes, chat — is not a price.
   if (/^\s*(?:אשר|אישור|מאשר|מאושר|כן|ok|אוקיי)\s*[.!]?\s*$/iu.test(body)) {
@@ -181,6 +183,20 @@ async function addRouteFromNotificationReply(adminId: number, from: string, body
   logger.info({ adminId, route: row.name, priceMatrix: row.priceMatrix }, "Route added from WhatsApp reply");
   return routeSavedReply(row, "נוסף למחירון",
     draft.exactMatch ? "שאר המחירים הועתקו ממסלולים עם אותו מחיר." : "שאר המחירים חושבו לפי המסלולים הכי קרובים — כדאי לבדוק באתר.");
+}
+
+/** A manager answers a delivery notification with "80" or "80 120": the route's delivery prices. */
+async function addDeliveryFromNotificationReply(adminId: number, from: string, body: string, quoted: string) {
+  const match = body.trim().match(/^₪?\s*(\d{2,4})(?:\s*[,/\s]\s*₪?\s*(\d{2,4}))?\s*₪?$/u);
+  if (!match) return /\d/u.test(body) ? "לא הבנתי. השב/י עם מחיר שקית / מעטפה, ואפשר גם פגאז' — למשל: 80 120." : null;
+  const allowed = await priceRequestRecipients(adminId);
+  if (!allowed.includes(normalizePhone(from))) return "אין לך הרשאה להוסיף מחירים.";
+  const routeText = quoted.split("\n").find((line) => line.startsWith("מסלול:"))?.replace(/^מסלול:\s*/u, "").trim() ?? "";
+  const saved = await saveDeliveryPrices(routeText, Number(match[1]), match[2] ? Number(match[2]) : null);
+  if (!saved) return `לא הצלחתי להבין את המסלול "${routeText}". הוסיפו אותו בעמוד "משלוחים" באתר.`;
+  return [`✅ *מחיר משלוח נשמר: ${saved.name}*`, "", `✉️ שקית / מעטפה: ₪${saved.envelopePrice}`,
+    saved.trunkPrice ? `🧳 תופס פגאז' / למקדים: ₪${saved.trunkPrice}` : undefined, "🚖 ספיישל: כמו מחיר נסיעה"]
+    .filter((line) => line !== undefined).join("\n");
 }
 
 /** "אשר" on a notification: the estimate the bot sent becomes the catalog price (as on the website). */
@@ -341,6 +357,8 @@ export async function processPriceBotMessage({
 }) {
   const message = body.trim();
   const groupPriceQuery = /^מ\s+.+/u.test(message);
+  let isDeliveryQuery = false;
+  let deliveryWithoutPrice: string | null = null;
   if (isGroup && !groupPriceQuery) {
     return { matched: false, responseText: "", shouldReply: false };
   }
@@ -372,7 +390,7 @@ export async function processPriceBotMessage({
   } else if (/^מ\s+תוספות$/u.test(message)) {
     matched = true;
     responseText = formatExtrasResponse(header, credit);
-  } else if (/^מ\s+משלוח(?:ים)?(?:\s|$)/u.test(message)) {
+  } else if ((isDeliveryQuery = /^מ\s+משלוח(?:ים)?(?:\s|$)/u.test(message))) {
     // "מ משלוח בב ים": the delivery price list of the route (bag, trunk, special = ride price).
     const query = message.replace(/^מ\s+משלוח(?:ים)?/u, "").trim();
     if (!query) {
@@ -382,6 +400,7 @@ export async function processPriceBotMessage({
       const prices = await findDeliveryPrices(query);
       // No delivery price yet: show the request on the deliveries page for the manager.
       if (!prices.envelope && !prices.trunk) {
+        deliveryWithoutPrice = query;
         void recordDeliveryRequest(query, from).catch((error) => logger.warn({ err: error }, "Could not record delivery request"));
       }
       if (prices.name && (prices.envelope || prices.trunk || prices.special)) {
@@ -490,7 +509,14 @@ export async function processPriceBotMessage({
   }
   // Every price question the catalog cannot answer reaches the managers — also when the
   // bot answered with a Google Maps estimate, so they can confirm it or set the price.
-  if (target && notifyAdmins && !matched && groupPriceQuery) {
+  // A delivery request without delivery prices: its own notification, answered with the prices.
+  if (target && notifyAdmins && deliveryWithoutPrice && groupPriceQuery) {
+    const notification = `📦 *משלוח*\n${deliveryNotificationTitle}\nמסלול: ${deliveryWithoutPrice}\nמאת: ${from}\nהבקשה ממתינה בעמוד "משלוחים" באתר.\n\n💡 *להוספה:* השב/י להודעה הזו עם מחיר שקית / מעטפה, ואפשר גם פגאז' (למשל: 80 120). הספיישל הוא מחיר הנסיעה.`;
+    void priceRequestRecipients(adminId)
+      .then((phones) => Promise.all(phones.map((phone) => whatsappWeb.sendMessageToPhone(adminId, phone, notification))))
+      .catch((error) => logger.warn({ err: error, adminId }, "Unable to notify managers of delivery request"));
+  }
+  if (target && notifyAdmins && !matched && groupPriceQuery && !isDeliveryQuery) {
     const [estimateRegular, estimateSides] = estimate?.priceMatrix ?? [];
     const status = estimate
       ? `הבוט שלח הערכת מחיר בלבד: 4 מק' ₪${estimateRegular} · צדדים ₪${estimateSides} (${estimate.distanceKm.toLocaleString("he-IL", { maximumFractionDigits: 1 })} ק״מ).`
@@ -498,7 +524,7 @@ export async function processPriceBotMessage({
     const howTo = estimate
       ? "💡 *להוספה למחירון:* השב/י להודעה הזו עם *אשר* כדי לשמור את ההערכה, או עם המחיר לרכב רגיל ואפשר גם צדדים (למשל: 120 220), או עם הודעת מחיר מלאה של הבוט."
       : "💡 *להוספה למחירון:* השב/י להודעה הזו עם המחיר לרכב רגיל, ואפשר גם צדדים (למשל: 120 220) — או עם הודעת מחיר מלאה של הבוט.";
-    const notification = `${noPriceNotificationTitle}\nמסלול: ${body.trim()}\nמאת: ${from}\n${status}\nהבקשה ממתינה באתר הניהול.\n\n${howTo}`;
+    const notification = `🚖 *נסיעה*\n${noPriceNotificationTitle}\nמסלול: ${body.trim()}\nמאת: ${from}\n${status}\nהבקשה ממתינה באתר הניהול.\n\n${howTo}`;
     void priceRequestRecipients(adminId)
       .then((phones) => Promise.all(phones.map((phone) =>
         whatsappWeb.sendMessageToPhone(adminId, phone, notification),
