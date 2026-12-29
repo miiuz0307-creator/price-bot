@@ -74,6 +74,8 @@ export const priceBotLookups = pgTable("price_bot_lookups", {
   body: text("body").notNull(),
   matched: boolean("matched").notNull().default(false),
   estimate: jsonb("estimate").$type<{ name: string; distanceKm: number; priceMatrix: number[]; waitTime?: string }>(),
+  /** When the managers were reminded of this unanswered request (once, after 24 hours). */
+  remindedAt: timestamp("reminded_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("price_bot_lookups_admin_pending_idx").on(table.adminId, table.matched, table.createdAt)]);
 

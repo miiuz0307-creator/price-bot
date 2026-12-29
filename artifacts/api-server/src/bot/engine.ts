@@ -9,6 +9,9 @@ import {
   gt,
   isNull,
   isNotNull,
+  gte,
+  lte,
+  inArray,
   sql,
 } from "drizzle-orm";
 import {
@@ -91,6 +94,7 @@ import { audit } from "../services/audit";
 import { buildRouteDraft } from "../services/route-draft";
 import { parsePriceMessage } from "../services/pasted-price";
 import { findDeliveryPrices, formatDeliveryResponse, recordDeliveryRequest, saveDeliveryPrices } from "../services/deliveries";
+import { priceBotDeliveries } from "@workspace/db";
 import { stripProductLinks } from "../lib/strip-links";
 import { primaryOwnerPhone, primaryOwnerLabel, ownerBootstrapAllowed, getOrCreateOwnerAdmin } from "../services/owner";
 
@@ -680,3 +684,76 @@ export const priceBotReady: Promise<void> = (async () => {
     return result.shouldReply && result.responseText ? result.responseText : null;
   }, { workspaceId: owner.id });
 })().catch((error) => logger.error({ err: error }, "Unable to initialize administrator WhatsApp sessions"));
+
+// --- Reminders: a "no price" notification nobody answered within 24 hours is sent again ---
+
+const reminderHeader = "🔔 *תזכורת — לא נענה 24 שעות*";
+
+async function sendReminder(adminId: number, text: string) {
+  const phones = await priceRequestRecipients(adminId);
+  await Promise.all(phones.map((phone) => whatsappWeb.sendMessageToPhone(adminId, phone, text)));
+}
+
+/**
+ * Once per request: rides still without a catalog price and deliveries still without
+ * delivery prices, asked 24–48 hours ago (older ones are not sent, so nothing floods).
+ * The reminder keeps the original title, so replying to it with the price still works.
+ */
+export async function remindUnansweredPriceRequests(now = new Date()) {
+  const from = new Date(now.getTime() - 48 * 3_600_000);
+  const until = new Date(now.getTime() - 24 * 3_600_000);
+  const [lookups, products, abbreviations] = await Promise.all([
+    db.select().from(priceBotLookups).where(and(
+      eq(priceBotLookups.matched, false), isNull(priceBotLookups.remindedAt),
+      gte(priceBotLookups.createdAt, from), lte(priceBotLookups.createdAt, until),
+    )),
+    db.select().from(priceBotProducts),
+    db.select({ shortcut: priceBotAbbreviations.shortcut, expansion: priceBotAbbreviations.expansion }).from(priceBotAbbreviations),
+  ]);
+  const active = products.filter((product) => product.active);
+  const groups = new Map<string, typeof lookups>();
+  for (const lookup of lookups) {
+    const text = lookup.body.trim();
+    if (!lookup.adminId || !/^מ\s+\S/u.test(text) || /^מ\s+משלוח/u.test(text)) continue;
+    const key = `${lookup.adminId}:${normalizeSearchText(text)}`;
+    groups.set(key, [...(groups.get(key) ?? []), lookup]);
+  }
+  let sent = 0;
+  for (const rows of groups.values()) {
+    const [first] = rows;
+    const query = expandCustomAbbreviations(first.body.trim().replace(/^מ\s*/u, ""), abbreviations);
+    const found = findClosestProduct(active, query, false);
+    const answered = found?.kind === "match" && !found.corrected;
+    if (!answered && sent < 15) {
+      const [regular, sides] = first.estimate?.priceMatrix ?? [];
+      const status = first.estimate ? `הבוט שלח הערכת מחיר בלבד: 4 מק' ₪${regular} · צדדים ₪${sides}.` : "לא נשלחה הערכת מחיר.";
+      const text = `${reminderHeader}\n🚖 *נסיעה*\n${noPriceNotificationTitle}\nמסלול: ${first.body.trim()}\nמאת: ${first.from}${rows.length > 1 ? ` (ועוד ${rows.length - 1} בקשות)` : ""}\n${status}\n\n💡 *להוספה למחירון:* השב/י להודעה הזו עם המחיר לרכב רגיל, ואפשר גם צדדים (למשל: 120 220)${first.estimate ? ", או *אשר* כדי לשמור את ההערכה" : ""}.`;
+      await sendReminder(first.adminId!, text).catch((error) => logger.warn({ err: error }, "Price request reminder failed"));
+      sent += 1;
+    }
+    await db.update(priceBotLookups).set({ remindedAt: now }).where(inArray(priceBotLookups.id, rows.map((row) => row.id)));
+  }
+  // Deliveries asked in the bot and still without delivery prices.
+  const deliveries = await db.select().from(priceBotDeliveries).where(and(
+    eq(priceBotDeliveries.pending, true), isNull(priceBotDeliveries.remindedAt),
+    gte(priceBotDeliveries.createdAt, from), lte(priceBotDeliveries.createdAt, until),
+  ));
+  const workspace = Number(process.env.PRICE_API_ADMIN_ID ?? 1);
+  for (const delivery of deliveries) {
+    if (!delivery.sourceNote.startsWith("ביקשו בבוט")) continue;
+    if (!delivery.envelopePrice && !delivery.trunkPrice && sent < 15) {
+      const text = `${reminderHeader}\n📦 *משלוח*\n${deliveryNotificationTitle}\nמסלול: ${delivery.aliases[0] ?? delivery.name}\n${delivery.sourceNote}\n\n💡 *להוספה:* השב/י להודעה הזו עם מחיר שקית / מעטפה, ואפשר גם פגאז' (למשל: 80 120). הספיישל הוא מחיר הנסיעה.`;
+      await sendReminder(workspace, text).catch((error) => logger.warn({ err: error }, "Delivery request reminder failed"));
+      sent += 1;
+    }
+    await db.update(priceBotDeliveries).set({ remindedAt: now }).where(eq(priceBotDeliveries.id, delivery.id));
+  }
+  if (sent) logger.info({ sent }, "Sent reminders for unanswered price requests");
+}
+
+// Hourly, starting a few minutes after start-up (after WhatsApp is connected).
+setTimeout(() => {
+  const run = () => void remindUnansweredPriceRequests().catch((error) => logger.warn({ err: error }, "Price request reminders failed"));
+  run();
+  setInterval(run, 60 * 60_000).unref?.();
+}, 5 * 60_000).unref?.();

@@ -16,6 +16,9 @@ export const priceBotDeliveries = pgTable("price_bot_deliveries", {
   pending: boolean("pending").notNull().default(false),
   /** Where the prices came from (managers only, never sent to customers). */
   sourceNote: text("source_note").notNull().default(""),
+  /** When the managers were reminded of this unanswered delivery request (once, after 24 hours). */
+  remindedAt: timestamp("reminded_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   notes: text("notes").notNull().default(""),
   active: boolean("active").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

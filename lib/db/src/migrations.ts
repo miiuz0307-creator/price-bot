@@ -238,6 +238,14 @@ ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS pending boolean NOT NU
 ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS source_note text NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: "0007_request_reminders",
+    sql: `
+ALTER TABLE price_bot_lookups ADD COLUMN IF NOT EXISTS reminded_at timestamp with time zone;
+ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS reminded_at timestamp with time zone;
+ALTER TABLE price_bot_deliveries ADD COLUMN IF NOT EXISTS created_at timestamp with time zone NOT NULL DEFAULT now();
+`,
+  },
 ];
 
 /** Applies pending migrations once, under an advisory lock (safe with several instances). */
